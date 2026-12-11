@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>All Seazons Play</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/assets/img/icon.svg" type="image/svg+xml">
+  <script>
+    // A toy link (/t/AS-0123/) whose page is not made yet, or a toy that has
+    // since sold: open the shop on that toy. Anything else: the shop's front.
+    var m = location.pathname.match(/^\/t\/([A-Za-z0-9-]{1,40})\/?$/);
+    location.replace(m ? '/#' + m[1] : '/');
+  </script>
+</head>
+<body style="font-family:system-ui,sans-serif;text-align:center;padding:40px 16px">
+  <p>Taking you to the shop… <a href="/">Open All Seazons Play</a></p>
+</body>
+</html>

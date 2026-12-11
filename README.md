@@ -23,6 +23,8 @@ assets/vendor/supabase.js     supabase-js 2.45.4, bundled
 supabase/schema.sql           tables, stock functions, security rules, storage
 supabase/functions/label-toy  AI labelling function
 tools/make_pack.py            builds a "Claude pack" (photos + labels.csv) when naming is done in chat
+tools/toy_pages.mjs           makes /t/<code>/ pages (toy link previews) and sitemap.xml; run every 30 min by .github/workflows/toy-pages.yml
+404.html                      sends toy links without a page yet to the shop
 tests/                        unit, database and end-to-end tests
 ```
 
