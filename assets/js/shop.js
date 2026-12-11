@@ -485,9 +485,15 @@ function galleryHtml(t) {
 
 const FOR_WHO = { boys: 'For boys', girls: 'For girls', neutral: 'For boys and girls' };
 
+// The toy's own link (/t/<code>/). Shared on WhatsApp or Facebook, it shows the
+// toy's picture and price (pages made by tools/toy_pages.mjs), then opens the toy here.
+function toyLink(t) {
+  return new URL(`t/${encodeURIComponent(t.code)}/`, new URL('./', location.href)).href;
+}
+
 // Opens WhatsApp with the toy's name, code, price and a link back to it.
 function askLink(t) {
-  const page = new URL(location.pathname + '#' + encodeURIComponent(t.code), location.href).href;
+  const page = toyLink(t);
   return waLink(state.settings.whatsapp_number, `Hi All Seazons! I'd like to ask about the ${t.name} (${t.code}), ${kwacha(effectivePrice(t))}. ${page}`);
 }
 
@@ -506,6 +512,7 @@ function openToy(t) {
              <button class="btn wa block big" data-finish>Finish my order →</button>`
           : `<button class="btn buy block big" data-add="${t.id}">${PLUS} Buy this toy</button>`}
         <a class="btn ghost block ask" href="${esc(askLink(t))}" target="_blank" rel="noopener">💬 Ask us about this toy</a>
+        ${sold ? '' : `<button type="button" class="btn ghost block" data-share="${esc(t.code)}">📤 Share this toy</button>`}
         <button type="button" class="btn ghost block" data-close>← Back to all toys</button>
       </div>
       <div class="tags">
@@ -789,9 +796,26 @@ document.addEventListener('click', (e) => {
   if (a && a.id !== 'waGo') track('whatsapp');
 }, true);
 
+// Share a toy: the phone's own share menu, or WhatsApp where there is none.
+async function shareToy(code) {
+  const t = [...state.toys, ...state.sold].find((x) => x.code === code);
+  if (!t) return;
+  const url = toyLink(t);
+  const text = `${t.name}, ${kwacha(effectivePrice(t))} at All Seazons Play`;
+  if (navigator.share) {
+    try { await navigator.share({ title: t.name, text, url }); } catch { /* closed the menu */ }
+  } else {
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, '_blank', 'noopener');
+  }
+}
+
 document.addEventListener('click', (e) => {
   const el = e.target.closest('button, a');
   if (!el) return;
+  if (el.dataset.share !== undefined) {
+    shareToy(el.dataset.share);
+    return;
+  }
   if (el.dataset.cat !== undefined) {
     state.filter.category = state.filter.category === el.dataset.cat ? '' : el.dataset.cat;
     unfolded.delete('pick');

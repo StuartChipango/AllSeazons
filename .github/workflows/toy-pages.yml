@@ -1,0 +1,47 @@
+# Every 30 minutes: make a page for each toy on sale (/t/<code>/) so shared toy
+# links show the toy's picture and price, and refresh sitemap.xml for Google.
+# Only commits when something changed. The regular visit to the database also
+# counts as activity, which helps keep the free Supabase plan from pausing it.
+name: Toy link pages
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: toy-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Make toy pages
+        run: node tools/toy_pages.mjs
+      - name: Save changes
+        id: save
+        run: |
+          git add -A t sitemap.xml
+          if git diff --cached --quiet; then
+            echo "changed=no" >> "$GITHUB_OUTPUT"
+          else
+            git config user.name "All Seazons bot"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update toy link pages"
+            git push
+            echo "changed=yes" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish the site
+        if: steps.save.outputs.changed == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "Pages will pick up the change on its own."
