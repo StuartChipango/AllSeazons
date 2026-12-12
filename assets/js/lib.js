@@ -401,3 +401,53 @@ export function trackedLink(base, code, campaign = '') {
   if (c) url.searchParams.set('c', c);
   return url.href;
 }
+
+// ---- Shop links for one type of toy, and hand-picked catalogs.
+// allseazons.shop/?cat=Learning+Toys opens the shop showing only learning
+// toys (who=boy|girl|baby, age=3-5, upto=100 and cond=used|new work too).
+// allseazons.shop/?toys=AS-0012,AS-0040&title=Back+to+school&note=... opens a
+// catalog: only those toys, in that order, under its title. Nothing is stored:
+// the link itself is the catalog, so making one needs no database change.
+export const CATALOG_MAX = 60;
+const WHO_VALUES = ['boy', 'girl', 'baby'];
+const codeOk = (c) => /^[A-Za-z0-9-]{1,40}$/.test(c);
+const textOf = (v, n) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+export function readShopLink(search = '') {
+  const q = new URLSearchParams(search);
+  const filter = {};
+  const cat = textOf(q.get('cat'), 60);
+  if (cat) filter.category = cat;
+  if (WHO_VALUES.includes(q.get('who'))) filter.who = q.get('who');
+  if (AGES.includes(q.get('age'))) filter.age = q.get('age');
+  const upto = parseInt(q.get('upto'), 10);
+  if (upto > 0) filter.budget = upto;
+  if (CONDITIONS[q.get('cond')]) filter.condition = q.get('cond');
+  const codes = [...new Set(String(q.get('toys') || '').split(',').map((c) => c.trim()).filter(codeOk))].slice(0, CATALOG_MAX);
+  const catalog = codes.length ? { codes, title: textOf(q.get('title'), 60) || 'Our pick of toys', note: textOf(q.get('note'), 160) } : null;
+  return { filter, catalog };
+}
+
+export function shopLink(base, { filter = {}, catalog = null } = {}) {
+  const url = new URL(base);
+  url.search = '';
+  url.hash = '';
+  const p = url.searchParams;
+  if (catalog?.codes?.length) {
+    p.set('toys', [...new Set(catalog.codes.filter(codeOk))].slice(0, CATALOG_MAX).join(','));
+    const title = textOf(catalog.title, 60);
+    if (title) p.set('title', title);
+    const note = textOf(catalog.note, 160);
+    if (note) p.set('note', note);
+    // Shows on the Traffic page as the campaign.
+    const c = clean(title, 60);
+    if (c) p.set('c', c);
+    return url.href;
+  }
+  if (filter.category) p.set('cat', textOf(filter.category, 60));
+  if (WHO_VALUES.includes(filter.who)) p.set('who', filter.who);
+  if (AGES.includes(filter.age)) p.set('age', filter.age);
+  if (filter.budget > 0) p.set('upto', String(Math.round(filter.budget)));
+  if (CONDITIONS[filter.condition]) p.set('cond', filter.condition);
+  return url.href;
+}
