@@ -57,8 +57,10 @@ export async function show(main) {
     : Promise.resolve(null);
   const [week, open, toPack, live, review, soldItems, slow, fresh] = await Promise.all([
     supabase.from('orders').select('subtotal, channel').in('status', ['paid', 'packed', 'sent', 'delivered']).gte('paid_at', since),
-    supabase.from('orders').select('id', { count: 'exact', head: true }).in('status', ['held', 'confirmed']),
-    supabase.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'paid'),
+    supabase.from('orders').select('id', { count: 'exact', head: true }).in('status', ['held', 'confirmed']).eq('channel', 'online'),
+    // Shop sales finish as paid with the customer already holding the toy,
+    // so only online orders are waiting to be packed.
+    supabase.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'paid').eq('channel', 'online'),
     supabase.from('toys').select('id', { count: 'exact', head: true }).eq('status', 'available'),
     supabase.from('toys').select('id', { count: 'exact', head: true }).eq('status', 'review'),
     supabase.from('order_items').select('name, qty, price, toys(category, audience, condition), orders!inner(status, paid_at)')
