@@ -194,3 +194,26 @@ test('the checkout courier suggestion is the lowest fee plus packaging, never th
   assert.equal(courierEstimate({ fee_small: null, fee_medium: null, fee_large: null }, 40), null);
   assert.equal(courierEstimate(null, 40), null);
 });
+
+test('shop links: a toy type and a catalog round-trip through the link', async () => {
+  const { shopLink, readShopLink, CATALOG_MAX } = await import('../assets/js/lib.js');
+  const base = 'https://allseazons.shop/?src=wa-status#AS-0001';
+  const typeLink = shopLink(base, { filter: { category: 'Learning Toys', who: 'girl', age: '3-5', budget: 100, condition: 'new', q: 'ignored' } });
+  assert.equal(typeLink, 'https://allseazons.shop/?cat=Learning+Toys&who=girl&age=3-5&upto=100&cond=new');
+  assert.deepEqual(readShopLink(new URL(typeLink).search), {
+    filter: { category: 'Learning Toys', who: 'girl', age: '3-5', budget: 100, condition: 'new' }, catalog: null,
+  });
+  assert.equal(shopLink(base, { filter: {} }), 'https://allseazons.shop/');
+
+  const cat = shopLink(base, { catalog: { codes: ['AS-0012', 'AS-0040', 'AS-0012', 'bad code', '<x>'], title: 'Back to school', note: '  Toys  that teach ' } });
+  const read = readShopLink(new URL(cat).search);
+  assert.deepEqual(read.catalog, { codes: ['AS-0012', 'AS-0040'], title: 'Back to school', note: 'Toys that teach' });
+  assert.deepEqual(read.filter, {});
+  assert.equal(new URL(cat).searchParams.get('c'), 'back-to-school');
+
+  // Junk in a link is ignored, never shown.
+  assert.deepEqual(readShopLink('?who=admin&age=99&upto=-5&cond=broken&toys=,,'), { filter: {}, catalog: null });
+  const many = Array.from({ length: 80 }, (_, i) => `AS-${String(i).padStart(4, '0')}`);
+  assert.equal(readShopLink(new URL(shopLink(base, { catalog: { codes: many, title: 'x' } })).search).catalog.codes.length, CATALOG_MAX);
+  assert.equal(readShopLink('?toys=AS-0001').catalog.title, 'Our pick of toys');
+});

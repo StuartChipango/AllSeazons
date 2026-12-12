@@ -398,7 +398,200 @@ export function cleanFraming(framing) {
   return { zoom: Math.min(6, Math.max(0.3, zoom)), cx: Math.min(1.5, Math.max(-0.5, cx)), cy: Math.min(1.5, Math.max(-0.5, cy)) };
 }
 
-// Where the photo stops short of the window, the gap is filled by carrying
+// Where the photo stops short of the window, the gap is filled with the
+// photo's own background: the strip of wall or table between the toy and the
+// photo's edge is copied outwards, flipped like a mirror so it joins the photo
+// with no seam, and repeated back and forth if the gap is wider. The real
+// texture (wood grain, wall paint) carries on and straight lines stay
+// straight, with no blur or stretching. The strip never takes in the toy: it
+// stops short of `focus` (where the toy is in the photo), or uses the plate
+// (the photo with the toy painted out). Where the toy touches the photo's
+// edge (a wheel on the bottom edge), the toy's part of that edge strip is
+// covered first with the wall or table beside it. Only when there is too
+// little background on that edge does it fall back to smoothed edge colours.
+const STRIP_MIN = 0.04;
+const TOUCH_DEPTH = 0.12;
+const SIDE_ROOM = 0.06;
+
+const canvasOf = (w, h) => {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
+  return [c, g];
+};
+
+// Mirrored, back-and-forth copies of a strip from `edge` outwards (outward
+// -1 or +1) until `limit`. draw(flipped, from, to) paints one copy.
+function bounce(edge, outward, band, limit, draw) {
+  if (band < 0.5) return;
+  let at = edge;
+  let flip = true;
+  for (let i = 0; i < 400 && (outward < 0 ? at > limit : at < limit); i++) {
+    const next = at + outward * band;
+    draw(flip, Math.min(at, next), Math.max(at, next));
+    at = next;
+    flip = !flip;
+  }
+}
+
+// The background strip along one side of `src`, as its own canvas in the
+// same orientation as the photo, or null when there is not enough wall or
+// table on that side. f: the toy's box [l, t, r, b] as fractions of src.
+function edgeStrip(src, side, f, plate) {
+  const [w, h] = dims(src);
+  const across = side === 'left' || side === 'right';
+  const len = across ? h : w;
+  const full = across ? w : h;
+  const [fl, ft, fr, fb] = f;
+  const cap = plate ? 0.5 : 0.4;
+  const pad = plate ? 0 : 0.02;
+  const free = Math.min(cap, Math.max(0, { left: fl, right: 1 - fr, top: ft, bottom: 1 - fb }[side] - pad));
+  const touching = !plate && free < STRIP_MIN;
+  const depth = Math.round((touching ? TOUCH_DEPTH : free) * full);
+  if (depth < 2) return null;
+  const [c, g] = across ? canvasOf(depth, h) : canvasOf(w, depth);
+  const sx = side === 'right' ? w - depth : 0;
+  const sy = side === 'bottom' ? h - depth : 0;
+  g.drawImage(src, sx, sy, c.width, c.height, 0, 0, c.width, c.height);
+  if (!touching) return c;
+  // The toy reaches this edge: cover its span of the strip with the
+  // background on either side of it, each half from its own side.
+  const a = Math.max(0, (across ? ft : fl) - 0.02) * len;
+  const b = Math.min(1, (across ? fb : fr) + 0.02) * len;
+  const before = a;
+  const after = len - b;
+  if (Math.max(before, after) < SIDE_ROOM * len) return null;
+  const useBefore = before >= SIDE_ROOM * len;
+  const useAfter = after >= SIDE_ROOM * len;
+  // Copies come from a snapshot, so they never pick up earlier copies.
+  const [snap, sg] = canvasOf(c.width, c.height);
+  sg.drawImage(c, 0, 0);
+  // One copy of snap's [srcFrom, srcFrom + srcLen] drawn on `on` over
+  // [x0, x1] along the edge, kept inside [a, b].
+  const copy = (on, srcFrom, srcLen, flip, x0, x1) => {
+    on.save();
+    on.beginPath();
+    if (across) on.rect(0, a, depth, b - a); else on.rect(a, 0, b - a, depth);
+    on.clip();
+    if (across) {
+      if (flip) { on.translate(0, x1); on.scale(1, -1); on.drawImage(snap, 0, srcFrom, depth, srcLen, 0, 0, depth, x1 - x0); }
+      else on.drawImage(snap, 0, srcFrom, depth, srcLen, 0, x0, depth, x1 - x0);
+    } else if (flip) { on.translate(x1, 0); on.scale(-1, 1); on.drawImage(snap, srcFrom, 0, srcLen, depth, 0, 0, x1 - x0, depth); }
+    else on.drawImage(snap, srcFrom, 0, srcLen, depth, x0, 0, x1 - x0, depth);
+    on.restore();
+  };
+  const fromBefore = (on) => {
+    const take = Math.min(before, len * 0.4);
+    bounce(a, 1, take, b, (flip, x0, x1) => copy(on, a - take, take, flip, x0, x1));
+  };
+  const fromAfter = (on) => {
+    const take = Math.min(after, len * 0.4);
+    bounce(b, -1, take, a, (flip, x0, x1) => copy(on, b, take, flip, x0, x1));
+  };
+  if (useBefore) fromBefore(g);
+  if (useAfter && !useBefore) fromAfter(g);
+  if (useAfter && useBefore) {
+    // Both sides: the fill from the far side fades in across the toy's span,
+    // so a wall that is lighter on one side changes gently, with no line.
+    const [over, og] = canvasOf(c.width, c.height);
+    fromAfter(og);
+    og.globalCompositeOperation = 'destination-in';
+    const ramp = across ? og.createLinearGradient(0, a, 0, b) : og.createLinearGradient(a, 0, b, 0);
+    ramp.addColorStop(0, 'rgba(0,0,0,0)');
+    ramp.addColorStop(0.5, 'rgba(0,0,0,0.5)');
+    ramp.addColorStop(1, 'rgba(0,0,0,1)');
+    og.fillStyle = ramp;
+    og.fillRect(0, 0, over.width, over.height);
+    g.drawImage(over, 0, 0);
+  }
+  return c;
+}
+
+export function edgeFill(ctx, image, dx, dy, dw, dh, box, { focus = null, plate = false } = {}) {
+  const L = box.x, T = box.y, R = box.x + box.w, B = box.y + box.h;
+  const gap = { left: dx - L, right: R - (dx + dw), top: dy - T, bottom: B - (dy + dh) };
+  if (!Object.values(gap).some((v) => v > 0.5)) return;
+  // The photo must overlap the box.
+  if (dw < 4 || dh < 4 || dx >= R || dy >= B || dx + dw <= L || dy + dh <= T) return smearFill(ctx, image, dx, dy, dw, dh, box);
+  // Without a known toy position, only a thin outer band is used.
+  const f = focus ? cleanFocus(focus) : [0.17, 0.17, 0.83, 0.83];
+  const k = ctx.getTransform().a || 1;
+  const smeared = [];
+  const has = (side) => smeared.includes(side);
+
+  // Step 1: a row as tall as the photo, with the left and right gaps filled.
+  const [row, g] = canvasOf((R - L) * k, dh * k);
+  const px = (dx - L) * k;
+  const pw = dw * k;
+  const side = {};
+  for (const s of ['left', 'right']) {
+    if (gap[s] <= 0.5) continue;
+    side[s] = edgeStrip(image, s, f, plate);
+    if (!side[s]) smeared.push(s);
+  }
+  let fadeH = null;
+  if (has('left') || has('right')) {
+    const x0 = has('left') ? 0 : px;
+    fadeH = smearFill(g, image, px, 0, pw, row.height, { x: x0, y: 0, w: (has('right') ? row.width : px + pw) - x0, h: row.height });
+  }
+  drawPhoto(g, image, px, 0, pw, row.height, fadeH);
+  const [iw] = dims(image);
+  for (const s of ['left', 'right']) {
+    const strip = side[s];
+    if (!strip) continue;
+    const bw = strip.width * (pw / iw);
+    bounce(s === 'left' ? px : px + pw, s === 'left' ? -1 : 1, bw, s === 'left' ? 0 : row.width, (flip, a, b) => {
+      g.save();
+      if (flip) { g.translate(b, 0); g.scale(-1, 1); g.drawImage(strip, 0, 0, b - a, row.height); }
+      else g.drawImage(strip, a, 0, b - a, row.height);
+      g.restore();
+    });
+  }
+
+  // Step 2: the whole box, with the top and bottom gaps filled from the row,
+  // so the corners carry on from the side fills.
+  const [all, h] = canvasOf(row.width, (B - T) * k);
+  const py = (dy - T) * k;
+  // The toy's box in the row (the row is wider than the photo).
+  const rf = [(px + f[0] * pw) / row.width, f[1], (px + f[2] * pw) / row.width, f[3]];
+  for (const s of ['top', 'bottom']) {
+    if (gap[s] <= 0.5) continue;
+    side[s] = edgeStrip(row, s, rf, plate);
+    if (!side[s]) smeared.push(s);
+  }
+  let fadeV = null;
+  if (has('top') || has('bottom')) {
+    const y0 = has('top') ? 0 : py;
+    fadeV = smearFill(h, row, 0, py, row.width, row.height, { x: 0, y: y0, w: row.width, h: (has('bottom') ? all.height : py + row.height) - y0 });
+  }
+  drawPhoto(h, row, 0, py, row.width, row.height, fadeV);
+  for (const s of ['top', 'bottom']) {
+    const strip = side[s];
+    if (!strip) continue;
+    bounce(s === 'top' ? py : py + row.height, s === 'top' ? -1 : 1, strip.height, s === 'top' ? 0 : all.height, (flip, a, b) => {
+      h.save();
+      if (flip) { h.translate(0, b); h.scale(1, -1); h.drawImage(strip, 0, 0, row.width, b - a); }
+      else h.drawImage(strip, 0, a, row.width, b - a);
+      h.restore();
+    });
+  }
+  ctx.drawImage(all, L, T, R - L, B - T);
+  // Mirrored sides join the photo with no seam. Only smeared sides need the
+  // photo's edge faded into the fill when the photo is drawn on top.
+  // Where the toy's part of an edge was covered, the photo itself still
+  // shows the toy right up to its edge, which is what it really looks like.
+  if (!smeared.length) return null;
+  return {
+    gap: Object.fromEntries(Object.keys(gap).map((s) => [s, has(s) ? gap[s] : 0])),
+    feather: Math.max(fadeH?.feather || 0, fadeV?.feather || 0) / k,
+  };
+}
+
+// The older fill, kept for sides where the toy touches the photo's edge:
+// carries
 // the photo's own edge colours straight outwards (smoothed along the edge, so
 // no lines are copied or bent), with a light film grain so it doesn't look
 // flat, and the photo's edge fades softly into it. A table stays a table and
@@ -442,7 +635,7 @@ function edgeLine(image, side, n) {
   return c;
 }
 
-export function edgeFill(ctx, image, dx, dy, dw, dh, box) {
+function smearFill(ctx, image, dx, dy, dw, dh, box) {
   const L = box.x, T = box.y, R = box.x + box.w, B = box.y + box.h;
   const gap = { left: dx - L, right: R - (dx + dw), top: dy - T, bottom: B - (dy + dh) };
   if (!Object.values(gap).some((v) => v > 0.5)) return;
@@ -491,6 +684,71 @@ export function edgeFill(ctx, image, dx, dy, dw, dh, box) {
   ctx.fillRect(L, T, R - L, B - T);
   ctx.restore();
   return { gap, feather };
+}
+
+// How sharp a photo is: the strongest fine detail (edges) in a 512 px copy.
+// Sharp phone photos score well above 20; a shaky or out-of-focus photo of a
+// toy scores under BLUR_LIMIT.
+export const BLUR_LIMIT = 10;
+export function sharpness(img) {
+  const [iw, ih] = dims(img);
+  const k = Math.min(1, 512 / Math.max(iw, ih));
+  const w = Math.max(3, Math.round(iw * k));
+  const h = Math.max(3, Math.round(ih * k));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  const y = new Float32Array(w * h);
+  for (let i = 0; i < y.length; i++) y[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  // 99th percentile of the edge strength, counted in a histogram.
+  const hist = new Uint32Array(256);
+  let n = 0;
+  for (let r = 1; r < h - 1; r++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = r * w + x;
+      hist[Math.min(255, Math.round(Math.abs(4 * y[i] - y[i - 1] - y[i + 1] - y[i - w] - y[i + w])))]++;
+      n++;
+    }
+  }
+  let seen = 0;
+  for (let v = 0; v < 256; v++) {
+    seen += hist[v];
+    if (seen >= n * 0.99) return v;
+  }
+  return 255;
+}
+
+// A light unsharp mask on part of a canvas (x, y, w, h in the canvas's own
+// layout units). Shrinking a big camera photo down softens it; this gives
+// back the crispness, without touching flat areas (no grain is boosted).
+export function sharpen(ctx, x, y, w, h, amount = 0.55, threshold = 4) {
+  const k = ctx.getTransform().a || 1;
+  const X = Math.max(0, Math.round(x * k));
+  const Y = Math.max(0, Math.round(y * k));
+  const Wd = Math.min(ctx.canvas.width - X, Math.round(w * k));
+  const Ht = Math.min(ctx.canvas.height - Y, Math.round(h * k));
+  if (Wd < 3 || Ht < 3) return;
+  const img = ctx.getImageData(X, Y, Wd, Ht);
+  const d = img.data;
+  const src = new Uint8ClampedArray(d);
+  const row = Wd * 4;
+  for (let r = 1; r < Ht - 1; r++) {
+    for (let c = 1; c < Wd - 1; c++) {
+      const i = r * row + c * 4;
+      for (let ch = 0; ch < 3; ch++) {
+        const j = i + ch;
+        // 3 x 3 blur, weighted to the middle.
+        const blur = (src[j] * 4 + (src[j - 4] + src[j + 4] + src[j - row] + src[j + row]) * 2
+          + src[j - row - 4] + src[j - row + 4] + src[j + row - 4] + src[j + row + 4]) / 16;
+        const diff = src[j] - blur;
+        if (diff > threshold || diff < -threshold) d[j] = src[j] + diff * amount;
+      }
+    }
+  }
+  ctx.putImageData(img, X, Y);
 }
 
 // The photo drawn with its edges fading out on the sides that have a gap, so
@@ -631,9 +889,10 @@ export async function renderFrame({ image, name, tagline = '', audience = 'neutr
   ctx.beginPath();
   windowPath(ctx, 3);
   ctx.clip();
-  const filled = edgeFill(ctx, plate || image, dx, dy, dw, dh, { x: WIN.x - 4, y: WIN.y - 4, w: WIN.w + 8, h: WIN.h + 8 });
+  const filled = edgeFill(ctx, plate || image, dx, dy, dw, dh, { x: WIN.x - 4, y: WIN.y - 4, w: WIN.w + 8, h: WIN.h + 8 }, { focus, plate: !!plate });
   drawPhoto(ctx, image, dx, dy, dw, dh, filled);
   ctx.restore();
+  sharpen(ctx, WIN.x - 4, WIN.y - 4, WIN.w + 8, WIN.h + 8);
 
   drawFrameBand(ctx, style);
   await drawLogo(ctx, 14, 12, 202, bubble === '#f2d3e3' ? '#e9bcd3' : '#7eb2ca', scale);
@@ -705,7 +964,8 @@ export function renderPhoto({ image, focus = null, plate = null, size = 1080, fr
       if (ny + ft * dh >= 0 && ny + fb * dh <= size) dy = ny;
     }
   }
-  const filled = edgeFill(ctx, plate || image, dx, dy, dw, dh, { x: 0, y: 0, w: size, h: size });
+  const filled = edgeFill(ctx, plate || image, dx, dy, dw, dh, { x: 0, y: 0, w: size, h: size }, { focus, plate: !!plate });
   drawPhoto(ctx, image, dx, dy, dw, dh, filled);
+  sharpen(ctx, 0, 0, size, size);
   return c;
 }

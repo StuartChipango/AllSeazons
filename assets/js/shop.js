@@ -1,7 +1,7 @@
 import { supabase, imageUrl, friendlyError, configured } from './db.js';
 import {
   esc, kwacha, effectivePrice, isSpecial, isNewStock, courierEstimate, waLink, orderMessage,
-  CONDITIONS, AGES, PAYMENTS, timeLabel, storagePolicy, waitsAtShop, upsellPicks,
+  CONDITIONS, AGES, PAYMENTS, timeLabel, storagePolicy, waitsAtShop, upsellPicks, shopLink, readShopLink,
 } from './lib.js';
 import { track } from './track.js';
 import { scoreToy, searchToys, wireSearchBox } from './search.js';
@@ -15,6 +15,8 @@ const state = {
   settings: { whatsapp_number: '', hold_minutes: 120, medium_from: 2, large_from: 5 },
   towns: [],
   filter: { who: '', condition: '', budget: 0, category: '', age: '', q: '', sort: 'new' },
+  // A hand-picked catalog opened from a link: { title, note, codes }.
+  catalog: null,
   cart: load('as_cart', []),
   customer: load('as_customer', { location: 'lusaka', delivery_method: 'pickup', payment: 'mtn' }),
   step: 'cart',
@@ -332,7 +334,18 @@ function buildSections() {
     const soldFound = searchToys(state.sold.filter((t) => matches(t, { noSearch: true })), f.q);
     return [{ key: 'search', title, icon: '🔎', toys, main: true, clear: true }, { ...soldSection, toys: soldFound.close ? [] : soldFound.toys }];
   }
-  if (isFiltered()) return [{ key: 'pick', title: describe(), icon: f.category ? likeIcon(f.category) : '🎁', toys: list, main: true, clear: true }, soldSection];
+  if (state.catalog) {
+    const byCode = new Map(state.toys.map((t) => [t.code, t]));
+    const picks = state.catalog.codes.map((c) => byCode.get(c)).filter(Boolean);
+    const gone = state.catalog.codes.length - picks.length;
+    const note = [state.catalog.note, gone ? `${gone} ${gone === 1 ? 'toy from this list has' : 'toys from this list have'} already found a new home.` : ''].filter(Boolean).join(' ');
+    const rest = state.toys.filter((t) => !state.catalog.codes.includes(t.code));
+    return [
+      { key: 'catalog', title: state.catalog.title, icon: '📖', toys: picks, main: true, clear: true, share: true, note },
+      { key: 'more', title: 'More toys in the shop', icon: '🎁', toys: sorted(rest) },
+    ];
+  }
+  if (isFiltered()) return [{ key: 'pick', share: true, title: describe(), icon: f.category ? likeIcon(f.category) : '🎁', toys: list, main: true, clear: true }, soldSection];
   const sections = [];
   sections.push({ key: 'all', title: 'All toys', icon: '🎁', toys: list, main: true });
   sections.push(soldSection);
@@ -348,12 +361,13 @@ function sectionHtml(s) {
   if (!n && !s.main) return '';
   const count = s.sold ? state.soldCount ?? n : n;
   const shown = unfolded.get(s.key) || (s.main ? PAGE : SHORT);
-  const toggle = s.clear ? '<button type="button" class="sec-btn" data-clear>✕ Show all toys</button>'
+  const share = s.share && s.toys.length ? '<button type="button" class="sec-btn" data-share-list>📤 Share</button>' : '';
+  const toggle = s.clear ? `${share}<button type="button" class="sec-btn" data-clear>✕ Show all toys</button>`
     : s.main ? ''
     : unfolded.has(s.key) ? `<button type="button" class="sec-btn" data-fold="${esc(s.key)}">Show less</button>`
     : n > SHORT ? `<button type="button" class="sec-btn" data-unfold="${esc(s.key)}">See all ${count} ›</button>` : '';
   const head = `<div class="sec-head"><h2><span aria-hidden="true">${s.icon}</span> ${esc(s.title)} <small>${count} ${count === 1 ? 'toy' : 'toys'}</small></h2>${toggle}</div>`;
-  const note = s.sold ? `<p class="sold-intro">${esc(s.note)}</p>` : '';
+  const note = s.note ? `<p class="sold-intro">${esc(s.note)}</p>` : '';
   if (!n) return `<section class="sec" data-sec="${esc(s.key)}">${head}${emptyHtml()}</section>`;
   return `<section class="sec" data-sec="${esc(s.key)}">${head}${note}
     <div class="grid">${s.toys.slice(0, shown).map(cardHtml).join('')}</div>
@@ -373,8 +387,28 @@ function emptyHtml() {
 }
 
 let soldWatch;
+// The address bar always holds a link to what is showing (a toy type, a
+// catalog), so copying it from the browser shares the same view.
+function syncLink() {
+  const here = new URL(location.href);
+  const want = new URL(shopLink(here.origin + here.pathname, { filter: state.filter, catalog: state.catalog }));
+  if (want.search !== here.search) history.replaceState(null, '', want.pathname + want.search + here.hash);
+}
+
+async function shareList() {
+  const url = shopLink(location.origin + location.pathname, { filter: state.filter, catalog: state.catalog });
+  const title = state.catalog ? state.catalog.title : describe();
+  const text = `${title} at All Seazons Play`;
+  if (navigator.share) {
+    try { await navigator.share({ title, text, url }); } catch { /* closed the menu */ }
+  } else {
+    window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, '_blank', 'noopener');
+  }
+}
+
 function render({ reset = false } = {}) {
   if (reset) for (const k of unfolded.keys()) unfolded.set(k, PAGE);
+  syncLink();
   renderTop();
   renderPicks();
   renderCats();
@@ -816,22 +850,30 @@ document.addEventListener('click', (e) => {
     shareToy(el.dataset.share);
     return;
   }
+  if (el.dataset.shareList !== undefined) {
+    shareList();
+    return;
+  }
   if (el.dataset.cat !== undefined) {
+    state.catalog = null;
     state.filter.category = state.filter.category === el.dataset.cat ? '' : el.dataset.cat;
     unfolded.delete('pick');
     render({ reset: true });
     scrollToSections();
   } else if (el.dataset.who !== undefined) {
+    state.catalog = null;
     state.filter.who = state.filter.who === el.dataset.who ? '' : el.dataset.who;
     unfolded.delete('pick');
     render({ reset: true });
     scrollToSections();
   } else if (el.dataset.setFilter) {
     const key = el.dataset.setFilter;
+    if (key !== 'sort') state.catalog = null;
     state.filter[key] = key === 'budget' ? Number(el.dataset.value) : el.dataset.value;
     render({ reset: true });
   } else if (el.dataset.clear !== undefined) {
     Object.assign(state.filter, { who: '', category: '', age: '', condition: '', budget: 0, sort: 'new', q: '' });
+    state.catalog = null;
     searchBox.set('');
     render({ reset: true });
     $('#moreChoices').hidden = true;
@@ -939,4 +981,10 @@ document.addEventListener('scroll', (e) => {
 }, { capture: true, passive: true });
 for (const d of document.querySelectorAll('dialog')) d.addEventListener('close', updateMoreBelow);
 
-loadAll().then(subscribeLive);
+// A link to one toy type or a catalog opens straight on it.
+const linked = readShopLink(location.search);
+Object.assign(state.filter, linked.filter);
+state.catalog = linked.catalog;
+loadAll().then(() => {
+  if ((linked.catalog || Object.keys(linked.filter).length) && !location.hash) scrollToSections();
+}).then(subscribeLive);

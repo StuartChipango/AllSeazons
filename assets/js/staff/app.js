@@ -84,7 +84,7 @@ export async function refreshBadges() {
   if (!shared.me) return;
   const [r, o] = await Promise.all([
     supabase.from('toys').select('id', { count: 'exact', head: true }).eq('status', 'review'),
-    supabase.from('orders').select('id', { count: 'exact', head: true }).in('status', ['held', 'confirmed', 'paid']),
+    supabase.from('orders').select('id', { count: 'exact', head: true }).in('status', ['held', 'confirmed', 'paid']).eq('channel', 'online'),
   ]);
   const set = (id, n) => { const b = $(id); b.textContent = n || ''; b.hidden = !n; };
   set('#reviewBadge', r.count);

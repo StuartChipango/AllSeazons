@@ -8,6 +8,7 @@ import { prefs } from './prefs.js';
 import { makeZip } from '../unzip.js';
 import { mediaHtml, wireMedia } from './media.js';
 import { scoreToy, searchToys, wireSearchBox } from '../search.js';
+import { openCatalog } from './catalog.js';
 
 const STATUS_LABEL = {
   available: 'In shop', review: 'Needs review', reserved: 'On hold', sold: 'Sold', damaged: 'Damaged', hidden: 'Hidden',
@@ -61,6 +62,7 @@ function render() {
     root.innerHTML = `
     <div class="page-head">
       <h1>Stock</h1>
+      <button class="btn small" id="catalogBtn" title="A link and a picture of the toys listed below (in the shop), to send to customers">Catalog</button>
       <button class="btn small" id="socialPack" title="The framed pictures and captions of the toys listed below, for Facebook and the other pages">Social media pack</button>
       <button class="btn ghost small" id="exportCsv">Export CSV</button>
       <label class="btn ghost small">Import CSV<input type="file" accept=".csv,text/csv" id="importCsv" hidden></label>
@@ -113,6 +115,7 @@ function render() {
         <button class="btn small" data-bulk="unfeature">Unpin from top</button>
         <button class="btn small" data-bulk="show">Show in shop</button>
         <button class="btn small" data-bulk="hide">Hide</button>
+        <button class="btn small" data-bulk="catalog">Catalog</button>
         <button class="btn small" data-bulk="social">Social media pack</button>
         <button class="btn small" data-bulk="clear">Clear</button>
       </div>` : ''}
@@ -128,6 +131,7 @@ function wireTop() {
   }
   $('#exportCsv', root).onclick = exportCsv;
   $('#socialPack', root).onclick = (e) => socialPack(listed().toys, e.currentTarget);
+  $('#catalogBtn', root).onclick = () => openCatalog(listed().toys);
   $('#importCsv', root).onchange = (e) => importCsv(e.target.files[0]);
 }
 
@@ -149,6 +153,7 @@ async function bulk(action, button) {
   if (action === 'clear') { selected.clear(); return render(); }
   if (action === 'sell') return sellPanel(picked);
   if (action === 'social') return socialPack(picked, button);
+  if (action === 'catalog') return openCatalog(picked);
   let changes;
   if (action === 'special') {
     const v = prompt('Special price in kwacha for all selected toys (leave empty to just mark them special)', '');

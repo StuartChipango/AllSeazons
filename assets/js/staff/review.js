@@ -13,17 +13,23 @@ export async function show(main) {
   root = main;
   const { data, error } = await supabase.from('toys').select('*').eq('status', 'review').order('created_at');
   if (error) throw error;
-  toys = data;
+  // Uploads that stopped half way (app closed or the phone lost signal while
+  // the photo was going up) go last, so real toys come first.
+  toys = data.sort((a, b) => halfMade(a) - halfMade(b));
   render();
 }
 
 export function leave() { root = null; }
 
+const halfMade = (t) => (t.name === 'New toy' && !t.raw_path && !t.image_path ? 1 : 0);
+
 function card(t) {
   const priceOptions = [...new Set([...shared.tiers, t.price])].sort((a, b) => a - b);
   const ai = t.ai_labels || {};
-  const flag = ai.error ? `AI could not name this one (${esc(ai.error)}). Please type the name.`
-    : t.needs_attention ? `Not sure about this one. Please check the name.${ai.alternatives?.length ? ` It might also be: ${esc(ai.alternatives.join(', '))}.` : ''}` : '';
+  const flag = halfMade(t) ? 'This upload did not finish, so it has no photo. Add a photo or delete it.'
+    : ai.error ? `AI could not name this one (${esc(ai.error)}). Please type the name.`
+    : t.needs_attention ? `Not sure about this one. Please check the name.${ai.alternatives?.length ? ` It might also be: ${esc(ai.alternatives.join(', '))}.` : ''}`
+    : ai.blurry ? 'This photo looks blurry. Retake it if you can: hold the phone still and tap the toy to focus.' : '';
   return `
     <article class="rcard ${t.needs_attention ? 'attn' : ''}" data-id="${t.id}">
       <div class="pic"><img src="${esc(imageUrl(t.image_path))}" alt="${esc(t.name)}" loading="lazy" decoding="async">

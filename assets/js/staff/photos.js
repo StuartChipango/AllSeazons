@@ -1,7 +1,7 @@
 // Turning a phone photo into the plain website photo and the framed social
 // media picture, automatically.
 import { supabase, imageUrl } from '../db.js';
-import { loadBitmap, toJpeg, canvasBlob, blobToBase64, renderFrame, renderPhoto, mirrored, touchUp, shrinkTo } from '../frame.js';
+import { loadBitmap, toJpeg, canvasBlob, blobToBase64, renderFrame, renderPhoto, mirrored, touchUp, shrinkTo, sharpness, BLUR_LIMIT } from '../frame.js';
 
 // The original photo is kept at up to 2560 px on its longest side (sharp
 // enough for the 2160 px social pictures, about 1 MB). Naming always works
@@ -89,7 +89,8 @@ async function uploadCanvas(path, canvas) {
 
 // The website's plain photo (no frame), made once per photo, plus a small
 // copy for the shop's toy cards. Returns { photo_path, thumb_path }.
-const THUMB = 480;
+// Shop cards are about 180 px wide, on screens with 3 dots per px.
+const THUMB = 640;
 function shrink(canvas, size = THUMB) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
@@ -99,7 +100,7 @@ function shrink(canvas, size = THUMB) {
   return c;
 }
 async function uploadThumb(toyId, canvas) {
-  const blob = await canvasBlob(shrink(canvas), 0.8);
+  const blob = await canvasBlob(shrink(canvas), 0.86);
   const path = `${toyId}/thumb-${Date.now()}.jpg`;
   const { error } = await supabase.storage.from('toys').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
   if (error) throw error;
@@ -192,6 +193,9 @@ export async function addToyFromPhoto(file, options, onStep = () => {}) {
       }
     }
 
+    // A shaky or out-of-focus photo is flagged on the Review page.
+    let blurry = false;
+    try { blurry = sharpness(image) < BLUR_LIMIT; } catch { /* cannot tell */ }
     const fields = {
       name: (options.labels && labels.name) || nameFromFile(file.name) || labels?.name || 'Unnamed toy',
       tagline: labels?.tagline || null,
@@ -212,7 +216,7 @@ export async function addToyFromPhoto(file, options, onStep = () => {}) {
       has_cutout: !!src.cutout,
       image_path: imagePath,
       ...plain,
-      ai_labels: labels ? { ...labels } : { error: aiError },
+      ai_labels: { ...(labels || { error: aiError }), blurry },
       needs_attention: !labels || labels.confidence === 'low',
     });
     if (saveError) throw saveError;
@@ -326,13 +330,15 @@ export async function replacePhoto(toy, file, { relabel = false } = {}) {
   if (up.error) throw up.error;
   // A new photo: the old cutout and toy position no longer match it.
   remember(toy.id, { image, cutout: null, plate: null });
-  let changes = { raw_path: rawPath, has_cutout: false, focus: null, framing: null };
+  let blurry = false;
+  try { blurry = sharpness(image) < BLUR_LIMIT; } catch { /* cannot tell */ }
+  let changes = { raw_path: rawPath, has_cutout: false, focus: null, framing: null, ai_labels: { ...(toy.ai_labels || {}), blurry } };
   if (relabel) {
     const labels = await nameToy(image).catch(() => null);
     if (labels) {
       changes = { ...changes, name: labels.name, tagline: labels.tagline || null, focus: labels.focus || null, audience: labels.audience, condition: labels.condition,
         category: labels.category, age_range: labels.age_range, brand: labels.brand || null,
-        description: labels.description, ai_labels: labels };
+        description: labels.description, ai_labels: { ...labels, blurry } };
     }
   }
   const plain = await uploadPlain(toy.id, bitmaps.get(toy.id), changes.focus ?? null);
