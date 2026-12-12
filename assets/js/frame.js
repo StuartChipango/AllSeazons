@@ -686,6 +686,71 @@ function smearFill(ctx, image, dx, dy, dw, dh, box) {
   return { gap, feather };
 }
 
+// How sharp a photo is: the strongest fine detail (edges) in a 512 px copy.
+// Sharp phone photos score well above 20; a shaky or out-of-focus photo of a
+// toy scores under BLUR_LIMIT.
+export const BLUR_LIMIT = 10;
+export function sharpness(img) {
+  const [iw, ih] = dims(img);
+  const k = Math.min(1, 512 / Math.max(iw, ih));
+  const w = Math.max(3, Math.round(iw * k));
+  const h = Math.max(3, Math.round(ih * k));
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  const y = new Float32Array(w * h);
+  for (let i = 0; i < y.length; i++) y[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
+  // 99th percentile of the edge strength, counted in a histogram.
+  const hist = new Uint32Array(256);
+  let n = 0;
+  for (let r = 1; r < h - 1; r++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = r * w + x;
+      hist[Math.min(255, Math.round(Math.abs(4 * y[i] - y[i - 1] - y[i + 1] - y[i - w] - y[i + w])))]++;
+      n++;
+    }
+  }
+  let seen = 0;
+  for (let v = 0; v < 256; v++) {
+    seen += hist[v];
+    if (seen >= n * 0.99) return v;
+  }
+  return 255;
+}
+
+// A light unsharp mask on part of a canvas (x, y, w, h in the canvas's own
+// layout units). Shrinking a big camera photo down softens it; this gives
+// back the crispness, without touching flat areas (no grain is boosted).
+export function sharpen(ctx, x, y, w, h, amount = 0.55, threshold = 4) {
+  const k = ctx.getTransform().a || 1;
+  const X = Math.max(0, Math.round(x * k));
+  const Y = Math.max(0, Math.round(y * k));
+  const Wd = Math.min(ctx.canvas.width - X, Math.round(w * k));
+  const Ht = Math.min(ctx.canvas.height - Y, Math.round(h * k));
+  if (Wd < 3 || Ht < 3) return;
+  const img = ctx.getImageData(X, Y, Wd, Ht);
+  const d = img.data;
+  const src = new Uint8ClampedArray(d);
+  const row = Wd * 4;
+  for (let r = 1; r < Ht - 1; r++) {
+    for (let c = 1; c < Wd - 1; c++) {
+      const i = r * row + c * 4;
+      for (let ch = 0; ch < 3; ch++) {
+        const j = i + ch;
+        // 3 x 3 blur, weighted to the middle.
+        const blur = (src[j] * 4 + (src[j - 4] + src[j + 4] + src[j - row] + src[j + row]) * 2
+          + src[j - row - 4] + src[j - row + 4] + src[j + row - 4] + src[j + row + 4]) / 16;
+        const diff = src[j] - blur;
+        if (diff > threshold || diff < -threshold) d[j] = src[j] + diff * amount;
+      }
+    }
+  }
+  ctx.putImageData(img, X, Y);
+}
+
 // The photo drawn with its edges fading out on the sides that have a gap, so
 // it melts into the fill instead of ending on a hard line.
 function drawPhoto(ctx, image, dx, dy, dw, dh, fill) {
@@ -827,6 +892,7 @@ export async function renderFrame({ image, name, tagline = '', audience = 'neutr
   const filled = edgeFill(ctx, plate || image, dx, dy, dw, dh, { x: WIN.x - 4, y: WIN.y - 4, w: WIN.w + 8, h: WIN.h + 8 }, { focus, plate: !!plate });
   drawPhoto(ctx, image, dx, dy, dw, dh, filled);
   ctx.restore();
+  sharpen(ctx, WIN.x - 4, WIN.y - 4, WIN.w + 8, WIN.h + 8);
 
   drawFrameBand(ctx, style);
   await drawLogo(ctx, 14, 12, 202, bubble === '#f2d3e3' ? '#e9bcd3' : '#7eb2ca', scale);
@@ -900,5 +966,6 @@ export function renderPhoto({ image, focus = null, plate = null, size = 1080, fr
   }
   const filled = edgeFill(ctx, plate || image, dx, dy, dw, dh, { x: 0, y: 0, w: size, h: size }, { focus, plate: !!plate });
   drawPhoto(ctx, image, dx, dy, dw, dh, filled);
+  sharpen(ctx, 0, 0, size, size);
   return c;
 }

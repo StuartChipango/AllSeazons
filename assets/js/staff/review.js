@@ -28,7 +28,8 @@ function card(t) {
   const ai = t.ai_labels || {};
   const flag = halfMade(t) ? 'This upload did not finish, so it has no photo. Add a photo or delete it.'
     : ai.error ? `AI could not name this one (${esc(ai.error)}). Please type the name.`
-    : t.needs_attention ? `Not sure about this one. Please check the name.${ai.alternatives?.length ? ` It might also be: ${esc(ai.alternatives.join(', '))}.` : ''}` : '';
+    : t.needs_attention ? `Not sure about this one. Please check the name.${ai.alternatives?.length ? ` It might also be: ${esc(ai.alternatives.join(', '))}.` : ''}`
+    : ai.blurry ? 'This photo looks blurry. Retake it if you can: hold the phone still and tap the toy to focus.' : '';
   return `
     <article class="rcard ${t.needs_attention ? 'attn' : ''}" data-id="${t.id}">
       <div class="pic"><img src="${esc(imageUrl(t.image_path))}" alt="${esc(t.name)}" loading="lazy" decoding="async">
