@@ -118,33 +118,31 @@ export function localPhone(phone) {
 
 // The receipt the customer gets on WhatsApp, as text so it can be searched
 // in the chat (receipt number, toy names and toy codes stay plain words).
-// WhatsApp can't colour text, so it uses emojis, *bold* and _italics_.
+// WhatsApp can't colour text, so it uses *bold* and _italics_; emojis only
+// at the bottom (thank you, review, website), as the owner asked.
 const LINE = '━━━━━━━━━━━━━━━━';
-const ROW_ICON = { Toys: '🧸', Discount: '🏷️', Delivery: '🚚' };
 export function receiptText(sale, items, shopName = 'All Seazons Play', settings = {}) {
   const m = receiptMoney(sale, items);
   const who = sale.customer_name && sale.customer_name !== 'Walk-in customer' ? sale.customer_name : '';
   const lines = [
-    `🎈 *${shopName.toUpperCase()}* 🎈`,
-    '🧾 *RECEIPT*',
+    `*${shopName.toUpperCase()}*`,
+    '*RECEIPT*',
     LINE,
     `Receipt no: ${sale.code}`,
-    `📅 Date: ${receiptDate(sale)}`,
+    `Date: ${receiptDate(sale)}`,
   ];
-  if (who) lines.push(`👤 Customer: ${who}`);
-  lines.push(LINE, '🛍️ *Toys bought*',
-    ...items.map((it) => `▪️ ${it.qty > 1 ? `${it.qty} x ` : ''}${it.name}${it.toy_code ? ` (${it.toy_code})` : ''} · ${kwacha(it.price * it.qty)}`),
+  if (who) lines.push(`Customer: ${who}`);
+  lines.push(LINE, '*Toys bought*',
+    ...items.map((it) => `- ${it.qty > 1 ? `${it.qty} x ` : ''}${it.name}${it.toy_code ? ` (${it.toy_code})` : ''} · ${kwacha(it.price * it.qty)}`),
     LINE);
-  for (const [label, n] of m.rows) lines.push(`${ROW_ICON[label] || '▪️'} ${label}: ${n < 0 ? '-' : ''}${kwacha(Math.abs(n))}`);
-  lines.push(`💰 *${m.paid ? 'TOTAL PAID' : 'TOTAL'}: ${kwacha(m.total)}*`);
-  if (m.paid) lines.push(`💳 ${m.paid}`);
-  if (m.change && sale.cash_given > sale.total) lines.push(`💵 ${m.change.replace(' · Change', ', change')}`);
+  for (const [label, n] of m.rows) lines.push(`${label}: ${n < 0 ? '-' : ''}${kwacha(Math.abs(n))}`);
+  lines.push(`*${m.paid ? 'TOTAL PAID' : 'TOTAL'}: ${kwacha(m.total)}*`);
+  if (m.paid) lines.push(m.paid);
+  if (m.change && sale.cash_given > sale.total) lines.push(`${m.change.replace(' · Change', ', change')}`);
   lines.push(LINE, '💖 _Thank you for shopping with us!_');
   const rv = reviewLines(settings);
   if (rv.length) lines.push('', `⭐ ${rv[0]}`, ...rv.slice(1));
-  lines.push('', `📍 ${SHOP_ADDRESS}`);
-  if (settings.whatsapp_number) lines.push(`📞 ${localPhone(settings.whatsapp_number)}`);
-  lines.push(`🌐 ${SHOP_SITE}`);
+  lines.push('', `🌐 ${SHOP_SITE}`);
   return lines.join('\n');
 }
 

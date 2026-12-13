@@ -57,7 +57,7 @@ test('the receipt has the toys, total, payment and change, and no tax', () => {
   assert.match(text, /2 x Tea set · K200/);
   assert.match(text, /Red Car · K80/);
   assert.match(text, /\*TOTAL PAID: K280\*/);
-  assert.match(text, /💳 Paid with Cash/);
+  assert.match(text, /\nPaid with Cash\n/);
   assert.match(text, /change K20/);
   assert.doesNotMatch(text, /tax|VAT/i);
   assert.equal(payLabel('mtn'), 'MTN Money');
@@ -106,17 +106,21 @@ test('the WhatsApp receipt: date only, plain receipt number and toy codes, revie
   const sale = { code: 'ORD-1001', total: 100, payment_method: 'cash', cash_given: 100, paid_at: '2026-12-13T21:30:00Z', customer_name: 'Mary Banda' };
   const both = { google_review_url: 'https://g.page/r/x/review', facebook_review_url: 'https://www.facebook.com/x/reviews', whatsapp_number: '260762750240' };
   const text = receiptText(sale, [{ name: 'Ball', toy_code: 'AS-0007', price: 100, qty: 1 }], 'All Seazons Play', both);
-  assert.match(text, /^🎈 \*ALL SEAZONS PLAY\* 🎈\n🧾 \*RECEIPT\*/);
+  assert.match(text, /^\*ALL SEAZONS PLAY\*\n\*RECEIPT\*/);
   assert.match(text, /\nReceipt no: ORD-1001\n/); // plain, so WhatsApp search finds it
-  assert.match(text, /📅 Date: 13 Dec 2026\n/); // 23:30 in Lusaka is still the 13th
+  assert.match(text, /\nDate: 13 Dec 2026\n/); // 23:30 in Lusaka is still the 13th
   assert.doesNotMatch(text, /\d{1,2}:\d{2}/); // no time
-  assert.match(text, /👤 Customer: Mary Banda/);
-  assert.match(text, /▪️ Ball \(AS-0007\) · K100/);
+  assert.match(text, /\nCustomer: Mary Banda\n/);
+  assert.match(text, /\n- Ball \(AS-0007\) · K100\n/);
   assert.match(text, /Thank you for shopping with us!_\n\n⭐ Please leave us a review:\nGoogle: https:\/\/allseazons\.shop\/g\nFacebook: https:\/\/allseazons\.shop\/f/);
-  assert.match(text, /📍 19\/23 Lilai Road, Lilai\n📞 0762 750 240\n🌐 allseazons\.shop$/);
+  assert.match(text, /Facebook: https:\/\/allseazons\.shop\/f\n\n🌐 allseazons\.shop$/);
+  // No emojis above the thank-you line, and no address or phone.
+  const top = text.slice(0, text.indexOf('💖'));
+  assert.doesNotMatch(top, /\p{Extended_Pictographic}/u);
+  assert.doesNotMatch(text, /Lilai|0762/);
   // A walk-in sale: no customer line; no review links when none are set.
   const plain = receiptText({ ...sale, customer_name: 'Walk-in customer' }, [{ name: 'Ball', price: 100, qty: 1 }]);
-  assert.doesNotMatch(plain, /Customer|review|📞/);
+  assert.doesNotMatch(plain, /Customer|review/);
   // An unpaid website order says TOTAL, not TOTAL PAID.
   assert.match(receiptText({ code: 'ORD-2', total: 50 }, [{ name: 'Kite', price: 50, qty: 1 }]), /\*TOTAL: K50\*/);
   assert.equal(localPhone('260762750240'), '0762 750 240');
