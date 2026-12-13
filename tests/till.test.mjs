@@ -63,3 +63,19 @@ test('the receipt has the toys, total, payment and change, and no tax', () => {
   assert.equal(payLabel('mtn'), 'MTN Money');
   assert.equal(payLabel(null), 'Not recorded');
 });
+
+test('a toy that is not on the system goes in the cart as a new line', async () => {
+  const { newToyLine, saleItems, cartTotal } = await import('../assets/js/till-lib.js');
+  assert.deepEqual(newToyLine({ name: '  ', price: 50 }), { error: 'Type the name of the toy.' });
+  assert.deepEqual(newToyLine({ name: 'Kite', price: 0 }), { error: 'Type the price.' });
+  const { line } = newToyLine({ name: ' Big   kite ', price: '85', category: 'Outdoor & Sports', qty: 2, extra: 3 });
+  assert.equal(line.toy.name, 'Big kite');
+  assert.equal(line.qty, 2);
+  assert.equal(cartTotal([line]), 170);
+  const shelf = { toy: { id: 'abc', name: 'Car', price: 100, quantity: 2 }, qty: 1, price: 90 };
+  assert.deepEqual(saleItems([shelf, line], false), [
+    { toy_id: 'abc', qty: 1 },
+    { qty: 2, new: { name: 'Big kite', price: 85, category: 'Outdoor & Sports', extra: 3 } },
+  ]);
+  assert.deepEqual(saleItems([shelf], true), [{ toy_id: 'abc', qty: 1, price: 90 }]);
+});

@@ -558,3 +558,42 @@ test('the delivery fees paste file runs again and takes courier fees out of past
   const v = (await db.query(`select amount from visits where order_code = $1`, [o.code])).rows[0];
   assert.equal(v.amount, 70);
 });
+
+test('the till: a toy not on the system is typed in, added to stock and sold in one go', async () => {
+  await call(staff, `select staff_add('Chanda', 'cashier2', 'secret1', '{till}')`);
+  const cashier = asEmail('cashier2@staff.allseazons.shop');
+  const shelf = await addToy({ name: 'Yo-yo', price: 25 });
+  const sale = await call(cashier, `select * from shop_sale($1, null, null, 'mtn')`, [JSON.stringify([
+    { toy_id: shelf.id },
+    { qty: 2, new: { name: '  Blue kite ', price: 85, category: 'Outdoor & Sports', extra: 3 } },
+    { new: { name: 'Bubble gun', price: 60, category: 'Not a real type' } },
+  ])]);
+  assert.equal(sale.total, 25 + 2 * 85 + 60);
+  const items = (await db.query('select name, price, qty, toy_id, toy_code from order_items where order_id=$1 order by name', [sale.id])).rows;
+  assert.deepEqual(items.map((i) => [i.name, i.price, i.qty]), [['Blue kite', 85, 2], ['Bubble gun', 60, 1], ['Yo-yo', 25, 1]]);
+  assert.ok(items.every((i) => /^AS-\d{4,}$/.test(i.toy_code)));
+  const kite = await toy(items[0].toy_id);
+  assert.equal(kite.status, 'available');
+  assert.equal(kite.quantity, 3);
+  assert.equal(kite.category, 'Outdoor & Sports');
+  assert.equal(kite.till_added_by, 'cashier2@staff.allseazons.shop');
+  assert.ok(kite.till_added_at && kite.needs_attention);
+  const gun = await toy(items[1].toy_id);
+  assert.equal(gun.status, 'sold');
+  assert.equal(gun.category, null);
+  // Off the website until it has a photo; the till (staff) still sees it.
+  assert.equal(await anon(async () => (await db.query('select 1 from toys where id=$1', [kite.id])).rowCount), 0);
+  assert.equal(await cashier(async () => (await db.query('select 1 from toys where id=$1', [kite.id])).rowCount), 1);
+  await db.query(`update toys set image_path='k.jpg' where id=$1`, [kite.id]);
+  assert.equal(await anon(async () => (await db.query('select 1 from toys where id=$1', [kite.id])).rowCount), 1);
+  // The rest on the shelf sell like any toy.
+  const next = await call(cashier, `select * from shop_sale($1, null, null, 'cash')`, [JSON.stringify([{ toy_id: kite.id, qty: 3 }])]);
+  assert.equal(next.total, 3 * 85);
+  assert.equal((await toy(kite.id)).status, 'sold');
+  // A name and a price are needed, and a failed sale adds nothing.
+  const before = (await db.query('select count(*)::int n from toys')).rows[0].n;
+  await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'cash')`, [JSON.stringify([{ new: { name: ' ', price: 10 } }])]), /name of the new toy/);
+  await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'cash')`, [JSON.stringify([{ new: { name: 'Drum', price: 0 } }])]), /price of Drum/);
+  await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'cash', 10)`, [JSON.stringify([{ new: { name: 'Drum', price: 90 } }])]), /less than the total/);
+  assert.equal((await db.query('select count(*)::int n from toys')).rows[0].n, before);
+});

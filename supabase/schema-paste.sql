@@ -130,6 +130,8 @@ alter table public.toys add column if not exists tagline text;
 alter table public.toys add column if not exists focus jsonb;
 alter table public.toys add column if not exists framing jsonb;
 alter table public.toys add column if not exists has_cutout boolean not null default false;
+alter table public.toys add column if not exists till_added_at timestamptz;
+alter table public.toys add column if not exists till_added_by text;
 alter table public.toys add column if not exists photo_path text;
 alter table public.toys add column if not exists media jsonb not null default '[]'::jsonb;
 alter table public.toys add column if not exists restocked_at timestamptz;
@@ -640,6 +642,11 @@ language plpgsql security definer set search_path = public as $$
 declare
 o public.orders;
 v_price_ok boolean := public.has_role('stock');
+v_items jsonb := '[]'::jsonb;
+v_e jsonb;
+v_name text;
+v_qty int;
+v_toy uuid;
 begin
 perform public._require_till();
 if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) = 0 then
@@ -653,6 +660,27 @@ values ('shop', 'held', coalesce(nullif(btrim(p_customer_name), ''), 'Walk-in cu
 nullif(regexp_replace(coalesce(p_phone, ''), '[^0-9+]', '', 'g'), ''), 'shop', 'walk_in',
 p_payment, nullif(public._my_email(), ''))
 returning * into o;
+for v_e in select * from jsonb_array_elements(p_items) loop
+if jsonb_typeof(v_e->'new') = 'object' then
+v_name := left(btrim(coalesce(v_e->'new'->>'name', '')), 120);
+v_qty := greatest(coalesce((v_e->>'qty')::int, 1), 1);
+if v_name = '' then
+raise exception 'Type the name of the new toy.' using errcode = 'P0001';
+end if;
+if coalesce((v_e->'new'->>'price')::int, 0) < 1 then
+raise exception 'Type the price of %.', v_name using errcode = 'P0001';
+end if;
+insert into public.toys (name, price, category, quantity, status, approved_at, needs_attention, till_added_at, till_added_by)
+values (v_name, (v_e->'new'->>'price')::int,
+(select c.name from public.categories c where c.name = v_e->'new'->>'category'),
+v_qty + least(greatest(coalesce((v_e->'new'->>'extra')::int, 0), 0), 999),
+'available', now(), true, now(), nullif(public._my_email(), ''))
+returning id into v_toy;
+v_items := v_items || jsonb_build_array(jsonb_build_object('toy_id', v_toy, 'qty', v_qty));
+else
+v_items := v_items || jsonb_build_array(v_e);
+end if;
+end loop;
 insert into public.order_items (order_id, toy_id, toy_code, name, condition, price, qty, image_path)
 select o.id, t.id, t.code, t.name, t.condition,
 case when v_price_ok and x.price is not null and x.price >= 0 then x.price
@@ -662,7 +690,7 @@ from (
 select (e->>'toy_id')::uuid as toy_id,
 sum(greatest(coalesce((e->>'qty')::int, 1), 1))::int as qty,
 max((e->>'price')::int) as price
-from jsonb_array_elements(p_items) e group by 1
+from jsonb_array_elements(v_items) e group by 1
 ) x
 join public.toys t on t.id = x.toy_id;
 perform public._reserve_order(o.id);
@@ -1071,7 +1099,7 @@ drop policy if exists "staff see boxes" on public.boxes;
 create policy "staff see boxes" on public.boxes for select to authenticated using (public.is_staff());
 drop policy if exists "anyone reads shop toys" on public.toys;
 create policy "anyone reads shop toys" on public.toys for select to anon, authenticated
-using (status in ('available', 'reserved', 'sold'));
+using (status in ('available', 'reserved', 'sold') and (till_added_at is null or image_path is not null));
 drop policy if exists "staff manage toys" on public.toys;
 create policy "staff manage toys" on public.toys for all to authenticated
 using (public.has_role('stock')) with check (public.has_role('stock'));

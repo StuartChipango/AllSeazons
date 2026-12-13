@@ -83,3 +83,26 @@ export function receiptText(sale, items, shopName = 'All Seazons Play') {
   lines.push('', 'Thank you for shopping with us!');
   return lines.join('\n');
 }
+
+// A toy that is not on the system yet, typed in at the till. It goes into
+// the cart as its own line; the sale adds it to the stock (with any more
+// left on the shelf) and sells it in one go. Returns { line } or { error }.
+let newCount = 0;
+export function newToyLine({ name, price, category = '', qty = 1, extra = 0 } = {}) {
+  const nm = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+  const pr = Math.round(Number(price));
+  const q = Math.max(1, Math.round(Number(qty) || 1));
+  const more = Math.min(999, Math.max(0, Math.round(Number(extra) || 0)));
+  if (!nm) return { error: 'Type the name of the toy.' };
+  if (!Number.isFinite(pr) || pr < 1) return { error: 'Type the price.' };
+  const toy = { id: `new-${++newCount}`, code: 'New toy', name: nm, price: pr, sale_price: null, quantity: 999, category: category || null,
+    isNew: { name: nm, price: pr, category: category || null, extra: more } };
+  return { line: { toy, qty: q, price: pr } };
+}
+
+// What the till sends to the database for each cart line.
+export function saleItems(cart, priceOk) {
+  return cart.map((l) => (l.toy.isNew
+    ? { qty: l.qty, new: { ...l.toy.isNew, price: Math.max(1, Math.round(l.price)) } }
+    : { toy_id: l.toy.id, qty: l.qty, ...(priceOk ? { price: l.price } : {}) }));
+}

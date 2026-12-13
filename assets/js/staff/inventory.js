@@ -36,10 +36,14 @@ async function load() {
   render();
 }
 
+// Typed in at the till: off the website until it has a photo.
+const needsTillPhoto = (t) => Boolean(t.till_added_at) && !t.image_path;
+
 function matches(t) {
   const f = filter;
   if (f.status === 'instock' && !['available', 'reserved'].includes(t.status)) return false;
-  if (f.status && f.status !== 'instock' && t.status !== f.status) return false;
+  if (f.status === 'till' && !needsTillPhoto(t)) return false;
+  if (f.status && !['instock', 'till'].includes(f.status) && t.status !== f.status) return false;
   if (f.audience && t.audience !== f.audience) return false;
   if (f.condition && t.condition !== f.condition) return false;
   if (f.category && t.category !== f.category) return false;
@@ -73,6 +77,7 @@ function render() {
       <select id="fStatus">
         <option value="instock" ${filter.status === 'instock' ? 'selected' : ''}>In shop and on hold</option>
         <option value="" ${filter.status === '' ? 'selected' : ''}>Everything</option>
+        <option value="till" ${filter.status === 'till' ? 'selected' : ''}>Added at the till, needs a photo</option>
         ${Object.entries(STATUS_LABEL).map(([v, l]) => `<option value="${v}" ${filter.status === v ? 'selected' : ''}>${l}</option>`).join('')}
       </select>
       <select id="fAudience"><option value="">Boys, girls, neutral</option>${Object.entries(AUDIENCES).map(([v, a]) => `<option value="${v}" ${filter.audience === v ? 'selected' : ''}>${a.label}</option>`).join('')}</select>
@@ -99,7 +104,7 @@ function render() {
         <input type="checkbox" data-pick="${t.id}" ${selected.has(t.id) ? 'checked' : ''} aria-label="Select ${esc(t.name)}">
         <img src="${esc(imageUrl(t.thumb_path || t.image_path))}" alt="" loading="lazy" decoding="async">
         <div><div class="nm">${esc(t.name)}</div>
-          <div class="mt">${esc(t.code)} · ${esc(AUDIENCES[t.audience]?.label)} · ${esc(CONDITIONS[t.condition])}${t.box_id ? ' · ' + esc(t.box_id) : ''}${t.quantity > 1 ? ` · ${t.quantity} left` : ''}${isNewStock(t) ? ' · <span class="stock-tag inline">New stock</span>' : ''}</div></div>
+          <div class="mt">${esc(t.code)} · ${esc(AUDIENCES[t.audience]?.label)} · ${esc(CONDITIONS[t.condition])}${t.box_id ? ' · ' + esc(t.box_id) : ''}${t.quantity > 1 ? ` · ${t.quantity} left` : ''}${isNewStock(t) ? ' · <span class="stock-tag inline">New stock</span>' : ''}${needsTillPhoto(t) ? ' · <span class="warn-text">Added at the till: needs a photo</span>' : ''}</div></div>
         <div style="text-align:right"><div><strong>${kwacha(effectivePrice(t))}</strong>${effectivePrice(t) < t.price ? ` <s style="color:var(--muted)">${kwacha(t.price)}</s>` : ''}</div>
           <span class="pill ${t.status}">${STATUS_LABEL[t.status]}</span></div>
       </div>`).join('')}
@@ -187,6 +192,7 @@ function edit(t) {
   const editable = !['reserved', 'sold'].includes(t.status);
   const body = openPanel(`
     <h2>${esc(t.name)} <span class="pill ${t.status}">${STATUS_LABEL[t.status]}</span></h2>
+    ${needsTillPhoto(t) ? '<p class="notice">This toy was typed in at the till. Check the name and price, and add a photo: it shows on the website once it has one.</p>' : ''}
     <img class="preview" src="${esc(imageUrl(t.image_path))}" alt="">
     <div class="field"><span>More photos and video for the shop page</span><div id="mediaBox">${mediaHtml(t)}</div></div>
     <div class="row-actions" style="justify-content:flex-start;margin-bottom:12px">

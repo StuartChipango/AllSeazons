@@ -118,6 +118,7 @@ One-time step: in Supabase, open **SQL Editor**, paste all of `supabase/schema-p
 
 - **Cashier sign-in**: Me, then Team, then add the person with only the **Till** job. They start on the till and can only sell, at the prices set in Stock, and see their own sales for the day. They cannot change prices or stock, and they do not see website orders.
 - **Selling**: scan or type the code on the toy's tag (a USB or Bluetooth barcode scanner works like a keyboard), or tap toys. Pick Cash, MTN Money, Airtel Money or Card. For cash, type or tap the cash handed over and the till shows the change.
+- **A toy not on the system yet** (new stock just opened, or one that was missed): tap **+ New toy**, type its name and price, and how many more are left on the shelf. The sale adds it to the stock and the Books. It stays off the website until someone adds a photo: on Stock, pick **Added at the till, needs a photo** to find these and check their name and price.
 - **Receipt**: print it (a till printer on 80 mm paper, or any printer) or send it on WhatsApp. Receipts have no tax lines; turnover tax is worked out in the Books.
 - **Stock and Books**: each sale takes the toys off the stock and the website straight away, and counts as a shop sale in the Books.
 - **Cash-up**: Today's sales shows the day's money by payment type and by person. Count the drawer against Cash and the phone messages against MTN and Airtel. A wrong sale is cancelled by an owner in the Inbox, which puts the toys back in stock.

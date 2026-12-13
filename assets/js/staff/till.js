@@ -4,7 +4,7 @@
 // Till staff see prices but cannot change them; Stock staff and owners can.
 // "Today" is the cash-up: the day's sales by payment and by person.
 import { esc, kwacha, waLink, isNewStock } from '../lib.js';
-import { TILL_PAY, payLabel, cartAdd, cartStep, cartCount, cartTotal, changeDue, quickCash, findByCode, receiptText } from '../till-lib.js';
+import { TILL_PAY, payLabel, cartAdd, cartStep, cartCount, cartTotal, changeDue, quickCash, findByCode, receiptText, newToyLine, saleItems } from '../till-lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { shared, can, refreshBadges } from './app.js';
 import { $, $$, openPanel, closePanel, busy, toast } from './ui.js';
@@ -40,6 +40,7 @@ async function loadToys() {
   toys = out;
   // Keep the cart in step with the stock (another phone may have sold a toy).
   cart = cart.flatMap((l) => {
+    if (l.toy.isNew) return [l];
     const t = toys.find((x) => x.id === l.toy.id);
     return t ? [{ ...l, toy: t, qty: Math.min(l.qty, t.quantity) }] : [];
   });
@@ -92,7 +93,8 @@ function tileHtml(t) {
 }
 
 function gridHtml() {
-  return listNow().slice(0, shown).map(tileHtml).join('') || '<p class="lead">No toys match. Check the code on the tag, or search by name.</p>';
+  return listNow().slice(0, shown).map(tileHtml).join('') || `<div><p class="lead">No toys match. Check the code on the tag, or search by name.</p>
+    <button type="button" class="btn ghost" data-new-toy="${esc(q && !/^(as-?)?\d+$/i.test(q.replace(/\s+/g, '')) ? q : '')}">+ Add it as a new toy</button></div>`;
 }
 
 function refreshGrid({ chips = true } = {}) {
@@ -123,6 +125,37 @@ function add(t) {
   if (!r.ok) { toast(r.reason, true); return; }
   cart = r.cart;
   changed();
+}
+
+// A toy that is not on the system yet (new stock just opened, or one that
+// was missed): type it in and it goes into the sale. The sale adds it to
+// the stock and the Books; any more left on the shelf stay in stock.
+function newToyPanel(name = '') {
+  const body = openPanel(`
+    <h2>New toy</h2>
+    <p class="lead" style="margin:0 0 14px">For a toy that is not on the system yet. It is added to the stock with this sale. It stays off the website until someone adds a photo on the Stock page.</p>
+    <form id="newToyForm" autocomplete="off">
+      <label class="field"><span>Name</span><input type="text" name="name" value="${esc(name)}" maxlength="120" required placeholder="e.g. Blue kite"></label>
+      <label class="field"><span>Price (K)</span><input type="number" name="price" min="1" inputmode="numeric" required></label>
+      <label class="field"><span>Type (optional)</span><select name="category"><option value="">Choose…</option>${shared.categories.map((c) => `<option>${esc(c)}</option>`).join('')}</select></label>
+      <div class="mini">
+        <label class="field"><span>How many in this sale</span><input type="number" name="qty" min="1" value="1" inputmode="numeric"></label>
+        <label class="field"><span>More left on the shelf</span><input type="number" name="extra" min="0" value="0" inputmode="numeric"></label>
+      </div>
+      <p class="error-text" id="newToyErr" role="alert"></p>
+      <button class="btn go block" type="submit">Add to the sale</button>
+    </form>`);
+  const form = $('#newToyForm', body);
+  form.elements[name ? 'price' : 'name'].focus();
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const r = newToyLine(Object.fromEntries(new FormData(form)));
+    if (r.error) { $('#newToyErr', body).textContent = r.error; return; }
+    cart = [...cart, r.line];
+    closePanel();
+    changed();
+    toast(`${r.line.toy.name} added to the sale`);
+  };
 }
 
 // ------------------------------------------------------------------ the cart
@@ -236,7 +269,7 @@ async function complete(btn) {
   const total = cartTotal(cart);
   if (pay === 'cash' && cash !== '' && changeDue(total, cash) === null) return;
   busy(btn, true, 'Saving the sale…');
-  const items = cart.map((l) => ({ toy_id: l.toy.id, qty: l.qty, ...(priceOk() ? { price: l.price } : {}) }));
+  const items = saleItems(cart, priceOk());
   const { data: sale, error } = await supabase.rpc('shop_sale', {
     p_items: items, p_customer_name: customer.name || null, p_phone: customer.phone || null,
     p_payment: pay, p_cash: pay === 'cash' ? (cash === '' ? total : parseInt(cash, 10)) : null,
@@ -321,6 +354,7 @@ function render() {
         <form class="toolbar sale-search" id="tillFind" autocomplete="off">
           <input type="search" id="tq" placeholder="Scan or type the tag code, or a name" value="${esc(q)}" autocapitalize="off" spellcheck="false" enterkeyhint="go">
           <button class="btn small" type="submit">Add</button>
+          <button class="btn ghost small" type="button" data-new-toy="" title="For a toy that is not on the system yet">+ New toy</button>
         </form>
         <div class="chip-row" id="tillChips" role="group" aria-label="Toy type">${chipsHtml()}</div>
         <p class="pick-count" id="tillCount"></p>
@@ -350,7 +384,7 @@ function render() {
       toast(`${t.name} added`);
       return;
     }
-    if (text && /^(as-?)?\d+$/i.test(text.replace(/\s+/g, ''))) toast(`No toy in stock with code ${text}`, true);
+    if (text && /^(as-?)?\d+$/i.test(text.replace(/\s+/g, ''))) toast(`No toy in stock with code ${text}. Tap + New toy to type it in.`, true);
     q = text;
     refreshGrid();
     if (NARROW.matches) input.blur();
@@ -365,6 +399,8 @@ function render() {
       $$('[data-cat]', root).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.cat === cat)));
       return refreshGrid({ chips: false });
     }
+    const n = e.target.closest('[data-new-toy]');
+    if (n) return newToyPanel(n.dataset.newToy);
     const a = e.target.closest('[data-add]');
     if (a) return add(toys.find((t) => t.id === a.dataset.add));
     if (e.target.closest('#tillPay')) {
