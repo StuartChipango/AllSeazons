@@ -5,15 +5,27 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>All Seazons Staff</title>
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#fff8ee">
+  <meta name="theme-color" content="#f2d3e3">
   <link rel="icon" href="../assets/img/icon.svg" type="image/svg+xml">
   <link rel="icon" href="../assets/img/icon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="../assets/img/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
+  <style>
+    /* Opening screen: shows at once, before anything else loads. */
+    .splash { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: #f2d3e3;
+      transition: opacity .5s ease, visibility .5s; animation: splashAway 0s 10s forwards; }
+    .splash img { width: min(64vw, 300px); height: auto; opacity: 0; transform: scale(.94);
+      animation: splashIn .8s .15s cubic-bezier(.2, .8, .2, 1) forwards; }
+    .splash.done { opacity: 0; visibility: hidden; }
+    @keyframes splashIn { to { opacity: 1; transform: none; } }
+    @keyframes splashAway { to { opacity: 0; visibility: hidden; } }
+    @media (prefers-reduced-motion: reduce) { .splash img { animation: none; opacity: 1; transform: none; } }
+  </style>
   <link rel="stylesheet" href="../assets/css/base.css">
   <link rel="stylesheet" href="../assets/css/staff.css">
 </head>
 <body>
+  <div class="splash" id="splash" aria-hidden="true"><img src="../assets/img/logo.png" alt="" width="300" height="158" decoding="async"></div>
   <section class="login" id="login" hidden>
     <form class="login-card" id="loginForm">
       <img src="../assets/img/logo.png" alt="All Seazons" width="150" height="79">

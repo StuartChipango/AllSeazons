@@ -56,6 +56,26 @@ const pages = {
   receipt: () => import('./receipt.js'),
   till: () => import('./till.js'),
 };
+const PAGE_FILES = { home: 'dashboard', upload: 'upload', review: 'review', orders: 'orders', stock: 'inventory', boxes: 'boxes', settings: 'settings', sale: 'sale', traffic: 'traffic', studio: 'studio', books: 'books', receipt: 'receipt', till: 'till' };
+
+// Right after an update a phone can hand back an empty or old copy of a
+// page's file ("mod.show is not a function"). Then fetch a fresh copy, and
+// if even that is wrong, reload the app once.
+async function loadPage(name) {
+  let mod = await pages[name]();
+  if (typeof mod?.show === 'function') return mod;
+  console.warn(`Page ${name} came back without show(); fetching a fresh copy`);
+  mod = await import(`./${PAGE_FILES[name]}.js?fresh=${Date.now()}`);
+  if (typeof mod?.show === 'function') return mod;
+  let last = 0;
+  try { last = Number(sessionStorage.getItem('as_reloaded') || 0); } catch { /* private mode */ }
+  if (Date.now() - last > 60000) {
+    try { sessionStorage.setItem('as_reloaded', String(Date.now())); } catch { /* private mode */ }
+    location.reload();
+    return new Promise(() => {});
+  }
+  throw new Error('This page did not load properly. Close the app fully and open it again.');
+}
 
 // Which job each page needs (null = everyone).
 const NEEDS = { home: null, upload: 'stock', review: 'stock', stock: 'stock', boxes: 'stock', orders: 'sales', sale: 'sales', settings: null, traffic: 'owner', studio: null, books: 'owner', receipt: null, till: 'sales till' };
@@ -71,7 +91,6 @@ async function route() {
   if (name === 'sale' && !location.hash.includes('?wa')) name = 'till';
   if (!pages[name] || !allowed(name)) name = 'home';
   if (name === 'home' && tillOnly()) name = 'till';
-  const loader = pages[name];
   // Snap, Review and Boxes sit under Stock on the phone's bottom tabs.
   const parent = { upload: 'stock', review: 'stock', boxes: 'stock', sale: 'orders', till: tillOnly() ? 'home' : 'orders' }[name];
   $$('#nav a').forEach((a) => {
@@ -85,7 +104,7 @@ async function route() {
   closePanel();
   main.innerHTML = '<p class="lead">Loading…</p>';
   try {
-    const mod = await loader();
+    const mod = await loadPage(name);
     current = mod;
     await mod.show(main);
   } catch (e) {
@@ -133,7 +152,7 @@ async function showApp() {
   $('#login').hidden = true;
   $('#app').hidden = false;
   supabase.rpc('release_expired_holds').then(() => {}, () => {});
-  route();
+  route().finally(hideSplash);
   startWorker();
 }
 
@@ -158,7 +177,21 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
   if (page === 'orders' || page === 'home') route(); else refreshBadges();
 });
 
+// The opening screen: the logo fades in, then the app fades in under it.
+const splashFrom = performance.now();
+function hideSplash() {
+  const s = $('#splash');
+  if (!s || s.classList.contains('done')) return;
+  setTimeout(() => {
+    s.classList.add('done');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', '#fff8ee');
+    setTimeout(() => s.remove(), 600);
+  }, Math.max(0, 900 - (performance.now() - splashFrom)));
+}
+setTimeout(hideSplash, 8000);
+
 function showLogin(message = '') {
+  hideSplash();
   $('#app').hidden = true;
   $('#login').hidden = false;
   $('#loginError').textContent = message;

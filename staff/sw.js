@@ -18,9 +18,23 @@ self.addEventListener('fetch', (e) => {
   if (r.mode === 'navigate') {
     e.respondWith(fetch(r.url, { cache: 'no-cache', credentials: 'same-origin' }).catch(() => fetch(r)));
   } else if (APP_FILE.test(url.pathname)) {
-    e.respondWith(fetch(r, { cache: 'no-cache' }).catch(() => fetch(r)));
+    e.respondWith(freshFile(r));
   }
 });
+
+// Never hand the app an empty or failed copy of one of its files: right
+// after an update that showed up as "mod.show is not a function".
+async function freshFile(r) {
+  try {
+    const res = await fetch(r, { cache: 'no-cache' });
+    if (res.ok && (await res.clone().blob()).size > 0) return res;
+    const again = await fetch(r.url, { cache: 'reload', credentials: 'same-origin' });
+    if (again.ok) return again;
+    return res;
+  } catch {
+    return fetch(r);
+  }
+}
 
 self.addEventListener('push', (e) => {
   let m = {};
