@@ -103,6 +103,17 @@ export function waLink(phone, text) {
   return `https://wa.me/${waNumber(phone)}?text=${encodeURIComponent(text)}`;
 }
 
+// Opens the customer's own WhatsApp chat with the message typed in, with no
+// "choose an app" step. On Android: WhatsApp Business first, and if this
+// phone does not have it, the normal WhatsApp (through wa.me). Elsewhere
+// (iPhone, computer): wa.me, which opens WhatsApp straight into the chat.
+export function waChatLink(phone, text, { android = false } = {}) {
+  const web = waLink(phone, text);
+  if (!android) return web;
+  const q = `phone=${waNumber(phone)}&text=${encodeURIComponent(text)}`;
+  return `intent://send/?${q}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(web)};end`;
+}
+
 const SIZE_LABEL = { small: 'small', medium: 'medium', large: 'large' };
 
 export function deliveryLine(order) {

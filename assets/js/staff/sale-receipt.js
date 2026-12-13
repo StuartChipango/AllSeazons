@@ -2,7 +2,7 @@
 // The same receipt can be printed, sent as a picture (JPEG) to the
 // customer's WhatsApp, sent as a WhatsApp message, or saved as a picture.
 // (receipt.js is something else: staff handing in receipts for the Books.)
-import { esc, kwacha, waLink } from '../lib.js';
+import { esc, kwacha, waLink, waChatLink } from '../lib.js';
 import { receiptMoney, receiptWhen, receiptText, receiptCaption } from '../till-lib.js';
 import { shared } from './app.js';
 import { $, openPanel, toast } from './ui.js';
@@ -139,15 +139,13 @@ export function receiptPanel(sale, items, opts = {}) {
     ${receiptHtml(sale, items)}
     <label class="field" style="margin-top:14px"><span>Customer's WhatsApp number</span>
       <input type="tel" inputmode="tel" id="rcPhone" value="${esc(opts.phone || sale.phone || '')}" placeholder="e.g. 097 123 4567" autocomplete="off"></label>
-    <div class="row-actions">
-      <button type="button" class="btn wa" id="rcPic">Send receipt picture</button>
-      <button type="button" class="btn ghost" id="rcText">Send as a message</button>
-    </div>
-    <div class="row-actions" style="margin-top:8px">
+    <button type="button" class="btn wa block" id="rcText">Send receipt on WhatsApp</button>
+    <p class="sub" style="margin:6px 0 0">Opens this customer's WhatsApp chat (WhatsApp Business if the phone has it) with the receipt typed in. Tap Send there.</p>
+    <div class="row-actions" style="margin-top:10px">
+      <button type="button" class="btn ghost" id="rcPic">Send picture instead</button>
       <button type="button" class="btn ghost" id="rcPrint">Print</button>
       <button type="button" class="btn ghost" id="rcSave">Save picture</button>
     </div>
-    <p class="sub rc-caption">Sent with the picture:<br>${esc(caption(sale))}</p>
     <p class="sub" id="rcHint" role="status"></p>
     <button type="button" class="btn go block" style="margin-top:14px" data-close-panel>${esc(opts.done || 'Done')}</button>`);
   const phone = () => $('#rcPhone', body).value.trim();
@@ -159,7 +157,11 @@ export function receiptPanel(sale, items, opts = {}) {
   $('#rcSave', body).onclick = async () => { saveBlob(await picture(), name); toast('Receipt picture saved'); };
   $('#rcText', body).onclick = () => {
     if (!phone()) { $('#rcPhone', body).focus(); return toast('Type their WhatsApp number first', true); }
-    window.open(waLink(phone(), receiptText(sale, items, shopName(), shared.settings || {})), '_blank', 'noopener');
+    const text = receiptText(sale, items, shopName(), shared.settings || {});
+    const android = /Android/i.test(navigator.userAgent);
+    const link = waChatLink(phone(), text, { android });
+    if (android) location.href = link; // straight into WhatsApp, no app picker
+    else window.open(link, '_blank', 'noopener');
   };
   $('#rcPic', body).onclick = async () => {
     const file = new File([await picture()], name, { type: 'image/jpeg' });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  kwacha, waNumber, waLink, parcelSize, courierFee, courierEstimate, orderMessage, priceBands, parseCsv, toCsv,
+  kwacha, waNumber, waLink, waChatLink, parcelSize, courierFee, courierEstimate, orderMessage, priceBands, parseCsv, toCsv,
   legacyRowToToy, nameFromFile, effectivePrice, isSpecial, deliveryLine, packLabels, labelKey, parseFocus,
   storagePolicy, upsellPicks,
 } from '../assets/js/lib.js';
@@ -216,4 +216,12 @@ test('shop links: a toy type and a catalog round-trip through the link', async (
   const many = Array.from({ length: 80 }, (_, i) => `AS-${String(i).padStart(4, '0')}`);
   assert.equal(readShopLink(new URL(shopLink(base, { catalog: { codes: many, title: 'x' } })).search).catalog.codes.length, CATALOG_MAX);
   assert.equal(readShopLink('?toys=AS-0001').catalog.title, 'Our pick of toys');
+});
+
+test('waChatLink opens the customer chat directly, WhatsApp Business first on Android', () => {
+  const web = waChatLink('0977 123 456', 'Hi & bye');
+  assert.equal(web, 'https://wa.me/260977123456?text=Hi%20%26%20bye');
+  const a = waChatLink('0977 123 456', 'Hi & bye', { android: true });
+  assert.ok(a.startsWith('intent://send/?phone=260977123456&text=Hi%20%26%20bye#Intent;scheme=whatsapp;package=com.whatsapp.w4b;'));
+  assert.ok(a.endsWith(`S.browser_fallback_url=${encodeURIComponent(web)};end`));
 });
