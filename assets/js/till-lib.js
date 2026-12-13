@@ -66,20 +66,47 @@ export function findByCode(toys, text) {
 }
 
 // Receipt as WhatsApp text. sale = the order row; items = its order_items.
+// A discount on the whole sale: a percentage or an amount in kwacha, never
+// more than the sale itself. Returns whole kwacha.
+export function discountAmount(subtotal, kind, value) {
+  const v = Number(value);
+  if (!(subtotal > 0) || !Number.isFinite(v) || v <= 0) return 0;
+  const k = kind === 'pct' ? Math.round((subtotal * Math.min(v, 100)) / 100) : Math.round(v);
+  return Math.min(Math.max(0, k), subtotal);
+}
+
+// The money part of any receipt (till sale or website or WhatsApp order):
+// the toys, then any discount and delivery, the total and how it was paid.
+export function receiptMoney(sale, items) {
+  const toys = items.reduce((s, it) => s + it.price * it.qty, 0);
+  const discount = Math.max(0, sale.discount || 0);
+  const delivery = Math.max(0, sale.delivery_fee || 0);
+  const rows = [];
+  if (discount || delivery) rows.push(['Toys', toys]);
+  if (discount) rows.push(['Discount', -discount]);
+  if (delivery) rows.push(['Delivery', delivery]);
+  const paid = sale.payment_method ? `Paid with ${payLabel(sale.payment_method)}` : '';
+  const change = sale.payment_method === 'cash' && sale.cash_given != null && sale.cash_given >= sale.total
+    ? `Cash ${kwacha(sale.cash_given)} · Change ${kwacha(sale.cash_given - sale.total)}` : '';
+  return { rows, total: sale.total, paid, change };
+}
+
+export const receiptWhen = (sale) => new Date(sale.paid_at || sale.created_at || Date.now())
+  .toLocaleString('en-GB', { timeZone: 'Africa/Lusaka', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
 export function receiptText(sale, items, shopName = 'All Seazons Play') {
-  const when = new Date(sale.paid_at || sale.created_at || Date.now());
+  const m = receiptMoney(sale, items);
   const lines = [
     `*${shopName}* receipt ${sale.code}`,
-    when.toLocaleString('en-GB', { timeZone: 'Africa/Lusaka', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    receiptWhen(sale),
     '',
     ...items.map((it) => `${it.qty > 1 ? `${it.qty} x ` : ''}${it.name} - ${kwacha(it.price * it.qty)}`),
     '',
-    `*Total: ${kwacha(sale.total)}*`,
-    `Paid with ${payLabel(sale.payment_method)}`,
+    ...m.rows.map(([label, n]) => `${label}: ${n < 0 ? '-' : ''}${kwacha(Math.abs(n))}`),
+    `*Total: ${kwacha(m.total)}*`,
   ];
-  if (sale.payment_method === 'cash' && sale.cash_given != null) {
-    lines.push(`Cash ${kwacha(sale.cash_given)}, change ${kwacha(sale.cash_given - sale.total)}`);
-  }
+  if (m.paid) lines.push(m.paid);
+  if (m.change) lines.push(m.change.replace(' · Change', ', change'));
   lines.push('', 'Thank you for shopping with us!');
   return lines.join('\n');
 }

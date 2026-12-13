@@ -79,3 +79,24 @@ test('a toy that is not on the system goes in the cart as a new line', async () 
   ]);
   assert.deepEqual(saleItems([shelf], true), [{ toy_id: 'abc', qty: 1, price: 90 }]);
 });
+
+test('a discount on the whole sale shows on the receipt', async () => {
+  const { discountAmount, receiptMoney, receiptText } = await import('../assets/js/till-lib.js');
+  assert.equal(discountAmount(300, 'pct', 10), 30);
+  assert.equal(discountAmount(305, 'pct', 5), 15);
+  assert.equal(discountAmount(300, 'k', 50), 50);
+  assert.equal(discountAmount(300, 'k', 500), 300);
+  assert.equal(discountAmount(300, 'pct', 150), 300);
+  assert.equal(discountAmount(300, 'k', ''), 0);
+  assert.equal(discountAmount(300, 'k', -5), 0);
+  const items = [{ name: 'Tea set', qty: 1, price: 300 }];
+  const sale = { code: 'ORD-1300', total: 270, discount: 30, payment_method: 'mtn' };
+  assert.deepEqual(receiptMoney(sale, items).rows, [['Toys', 300], ['Discount', -30]]);
+  const text = receiptText(sale, items);
+  assert.match(text, /Discount: -K30/);
+  assert.match(text, /\*Total: K270\*/);
+  // A website order: delivery shows, and no payment line when none was recorded.
+  const web = receiptMoney({ total: 350, delivery_fee: 50 }, items);
+  assert.deepEqual(web.rows, [['Toys', 300], ['Delivery', 50]]);
+  assert.equal(web.paid, '');
+});

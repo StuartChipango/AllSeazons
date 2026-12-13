@@ -597,3 +597,26 @@ test('the till: a toy not on the system is typed in, added to stock and sold in 
   await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'cash', 10)`, [JSON.stringify([{ new: { name: 'Drum', price: 90 } }])]), /less than the total/);
   assert.equal((await db.query('select count(*)::int n from toys')).rows[0].n, before);
 });
+
+test('the till: a discount on the whole sale counts in the total, the Books and the cash-up', async () => {
+  await call(staff, `select staff_add('Ruth', 'cashier3', 'secret1', '{till}')`);
+  const cashier = asEmail('cashier3@staff.allseazons.shop');
+  const a = await addToy({ name: 'Puzzle', price: 200 });
+  const b = await addToy({ name: 'Drum', price: 100 });
+  const sale = await call(cashier, `select * from shop_sale($1, null, '0966 123 456', 'cash', 300, 30)`,
+    [JSON.stringify([{ toy_id: a.id }, { toy_id: b.id }])]);
+  assert.equal(sale.discount, 30);
+  assert.equal(sale.subtotal, 270);
+  assert.equal(sale.total, 270);
+  assert.equal(sale.cash_given, 300);
+  assert.equal(sale.phone, '0966123456');
+  const day = await call(cashier, `select till_day() as r`);
+  assert.equal(day.r.discounts, 30);
+  assert.equal(day.r.sales[0].discount, 30);
+  assert.equal(day.r.by_cashier[0].discounts, 30);
+  // Never more than the sale, and the cash must cover the total after it.
+  const c = await addToy({ name: 'Ball', price: 50 });
+  await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'cash', null, 60)`, [JSON.stringify([{ toy_id: c.id }])]), /more than the sale/);
+  await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'cash', 30, 10)`, [JSON.stringify([{ toy_id: c.id }])]), /less than the total/);
+  assert.equal((await toy(c.id)).status, 'available');
+});

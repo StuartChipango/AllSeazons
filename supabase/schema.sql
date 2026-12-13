@@ -253,6 +253,9 @@ alter table public.orders add constraint orders_payment_method_check
   check (payment_method in ('cash', 'mtn', 'airtel', 'card', 'bank', 'other'));
 alter table public.orders add column if not exists cash_given int check (cash_given >= 0);
 alter table public.orders add column if not exists sold_by text;
+-- A discount the till gave on the whole sale (kwacha). subtotal and total
+-- are what the customer paid after it, so the Books count the real money.
+alter table public.orders add column if not exists discount int not null default 0 check (discount >= 0);
 create index if not exists orders_status_idx on public.orders (status);
 create index if not exists orders_shop_day_idx on public.orders (channel, paid_at);
 create index if not exists orders_phone_idx on public.orders (phone);
@@ -774,6 +777,7 @@ $$;
 
 -- (shop_sale gained payment and cash arguments; drop the old version.)
 drop function if exists public.shop_sale(jsonb, text, text);
+drop function if exists public.shop_sale(jsonb, text, text, text, int);
 -- Till or Sales staff may sell in the shop. Till staff only sell.
 create or replace function public._require_till() returns void
 language plpgsql stable security definer set search_path = public as $$
@@ -794,7 +798,7 @@ $$;
 --   p_cash    cash handed over (cash sales), for the change on the receipt
 create or replace function public.shop_sale(p_items jsonb, p_customer_name text default null,
                                             p_phone text default null, p_payment text default null,
-                                            p_cash int default null) returns public.orders
+                                            p_cash int default null, p_discount int default null) returns public.orders
 language plpgsql security definer set search_path = public as $$
 declare
   o public.orders;
@@ -804,6 +808,7 @@ declare
   v_name text;
   v_qty int;
   v_toy uuid;
+  v_sub int;
 begin
   perform public._require_till();
   if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) = 0 then
@@ -859,11 +864,15 @@ begin
   perform public._reserve_order(o.id);
   perform public._mark_sold(o.id, 1);
 
+  select coalesce(sum(price * qty), 0)::int into v_sub from public.order_items where order_id = o.id;
+  if coalesce(p_discount, 0) < 0 or coalesce(p_discount, 0) > v_sub then
+    raise exception 'The discount (K%) is more than the sale (K%).', p_discount, v_sub using errcode = 'P0001';
+  end if;
+
   update public.orders o2
-  set status = 'paid', paid_at = now(), delivered_at = now(),
-      item_count = x.cnt, subtotal = x.sub, total = x.sub, delivery_fee = 0
-  from (select coalesce(sum(qty), 0)::int cnt, coalesce(sum(price * qty), 0)::int sub
-        from public.order_items where order_id = o.id) x
+  set status = 'paid', paid_at = now(), delivered_at = now(), discount = coalesce(p_discount, 0),
+      item_count = x.cnt, subtotal = v_sub - coalesce(p_discount, 0), total = v_sub - coalesce(p_discount, 0), delivery_fee = 0
+  from (select coalesce(sum(qty), 0)::int cnt from public.order_items where order_id = o.id) x
   where o2.id = o.id
   returning o2.* into o;
 
@@ -889,7 +898,7 @@ declare
 begin
   perform public._require_till();
   with s as (
-    select o.id, o.code, o.paid_at, o.total, o.item_count, o.customer_name,
+    select o.id, o.code, o.paid_at, o.total, o.discount, o.item_count, o.customer_name,
            coalesce(o.payment_method, 'unknown') as pay, o.cash_given, o.sold_by,
            coalesce(st.name, st.login, o.sold_by, 'Unknown') as cashier
     from public.orders o
@@ -905,12 +914,13 @@ begin
     'count', (select count(*) from s),
     'toys', (select coalesce(sum(item_count), 0) from s),
     'total', (select coalesce(sum(total), 0) from s),
+    'discounts', (select coalesce(sum(discount), 0) from s),
     'by_payment', (select coalesce(jsonb_object_agg(pay, amt), '{}'::jsonb)
                    from (select pay, sum(total) amt from s group by pay) p),
-    'by_cashier', (select coalesce(jsonb_agg(jsonb_build_object('name', cashier, 'count', n, 'total', amt) order by amt desc), '[]'::jsonb)
-                   from (select cashier, count(*) n, sum(total) amt from s group by cashier) c),
+    'by_cashier', (select coalesce(jsonb_agg(jsonb_build_object('name', cashier, 'count', n, 'total', amt, 'discounts', d) order by amt desc), '[]'::jsonb)
+                   from (select cashier, count(*) n, sum(total) amt, sum(discount) d from s group by cashier) c),
     'sales', (select coalesce(jsonb_agg(jsonb_build_object(
-                'id', id, 'code', code, 'paid_at', paid_at, 'total', total, 'toys', item_count,
+                'id', id, 'code', code, 'paid_at', paid_at, 'total', total, 'discount', discount, 'toys', item_count,
                 'customer', customer_name, 'payment', pay, 'cashier', cashier) order by paid_at desc), '[]'::jsonb)
               from s)
   ) into v_out;
@@ -1369,8 +1379,8 @@ grant execute on function public.has_role(text) to authenticated;
 grant execute on function public.my_staff() to authenticated;
 revoke execute on function public.approve_toys(uuid[]) from public, anon;
 revoke execute on function public.set_order_status(uuid, text) from public, anon;
-revoke execute on function public.shop_sale(jsonb, text, text, text, int) from public, anon;
-grant execute on function public.shop_sale(jsonb, text, text, text, int) to authenticated;
+revoke execute on function public.shop_sale(jsonb, text, text, text, int, int) from public, anon;
+grant execute on function public.shop_sale(jsonb, text, text, text, int, int) to authenticated;
 revoke execute on function public._require_till() from public, anon;
 revoke execute on function public.till_day(date) from public, anon;
 grant execute on function public.till_day(date) to authenticated;

@@ -3,8 +3,9 @@
 // stock and the website at once, and the sale counts in the Books.
 // Till staff see prices but cannot change them; Stock staff and owners can.
 // "Today" is the cash-up: the day's sales by payment and by person.
-import { esc, kwacha, waLink, isNewStock } from '../lib.js';
-import { TILL_PAY, payLabel, cartAdd, cartStep, cartCount, cartTotal, changeDue, quickCash, findByCode, receiptText, newToyLine, saleItems } from '../till-lib.js';
+import { esc, kwacha, isNewStock } from '../lib.js';
+import { TILL_PAY, payLabel, cartAdd, cartStep, cartCount, cartTotal, changeDue, quickCash, findByCode, newToyLine, saleItems, discountAmount } from '../till-lib.js';
+import { receiptPanel, printReceipt, shopName } from './sale-receipt.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { shared, can, refreshBadges } from './app.js';
 import { $, $$, openPanel, closePanel, busy, toast } from './ui.js';
@@ -22,8 +23,15 @@ let cart = [];
 let pay = '';
 let cash = '';
 let customer = { name: '', phone: '' };
+let disc = { kind: '', value: '' }; // a discount on the whole sale: kind 'pct' or 'k'
+const DISC_PCT = [5, 10, 15];
 
-const shopName = () => shared.settings?.shop_name || 'All Seazons Play';
+// The toys, the discount and what the customer pays.
+function sums() {
+  const sub = cartTotal(cart);
+  const off = discountAmount(sub, disc.kind, disc.value);
+  return { sub, off, total: sub - off };
+}
 const thumb = (t) => imageUrl(t.thumb_path || t.photo_path || t.image_path);
 const short = (label) => label.split(/\s*[&,/]\s*/)[0];
 const priceOk = () => can('stock');
@@ -160,7 +168,7 @@ function newToyPanel(name = '') {
 
 // ------------------------------------------------------------------ the cart
 function cartHtml() {
-  const total = cartTotal(cart);
+  const { sub, off, total } = sums();
   const change = pay === 'cash' ? changeDue(total, cash) : null;
   const ready = cart.length && pay && (pay !== 'cash' || cash === '' || change !== null);
   if (!cart.length) {
@@ -180,6 +188,10 @@ function cartHtml() {
           : `<span class="pr">${kwacha(l.price * l.qty)}</span>`}
       </li>`).join('')}
     </ul>
+    <div class="field"><span>Discount</span>
+      <div class="till-disc"><button type="button" class="chip" data-disc="" aria-pressed="${!off}">None</button>${DISC_PCT.map((n) => `<button type="button" class="chip" data-disc="${n}" aria-pressed="${disc.kind === 'pct' && Number(disc.value) === n}">${n}%</button>`).join('')}
+        <input type="number" min="0" inputmode="numeric" id="tillDisc" placeholder="K off" aria-label="Discount in kwacha" value="${disc.kind === 'k' ? esc(disc.value) : ''}"></div></div>
+    <div class="till-sums" id="tillSums">${sumsHtml(sub, off)}</div>
     <p class="till-total"><span>Total</span><b>${kwacha(total)}</b></p>
     <div class="field"><span>How are they paying?</span>
       <div class="till-pay">${Object.entries(TILL_PAY).map(([k, label]) => `<button type="button" class="chip" data-pay="${k}" aria-pressed="${pay === k}">${label}</button>`).join('')}</div></div>
@@ -187,13 +199,17 @@ function cartHtml() {
       <label class="field"><span>Cash given (K)</span><input type="number" min="0" inputmode="numeric" id="tillCash" value="${esc(cash)}" placeholder="${total}"></label>
       <div class="till-quick">${quickCash(total).map((v) => `<button type="button" class="chip" data-cash="${v}">${kwacha(v)}</button>`).join('')}</div>
       <p class="till-change ${change === null && cash !== '' ? 'bad' : ''}" id="tillChange">${changeLine(total)}</p>` : ''}
-    <details class="till-cust" ${customer.phone || customer.name ? 'open' : ''}><summary>Customer name and WhatsApp for the receipt (optional)</summary>
+    <label class="field"><span>Customer's WhatsApp number, for the receipt</span><input type="tel" data-cust="phone" inputmode="tel" value="${esc(customer.phone)}" placeholder="e.g. 097 123 4567" autocomplete="off"></label>
+    <details class="till-cust" ${customer.name ? 'open' : ''}><summary>Customer's name (optional)</summary>
       <label class="field"><span>Name</span><input type="text" data-cust="name" value="${esc(customer.name)}" autocomplete="off"></label>
-      <label class="field"><span>WhatsApp number</span><input type="tel" data-cust="phone" inputmode="tel" value="${esc(customer.phone)}" autocomplete="off"></label>
     </details>
     <p class="error-text" id="tillErr" role="alert"></p>
     <button type="button" class="btn go block till-done" id="tillDone" ${ready ? '' : 'disabled'}>${pay ? `Complete sale · ${kwacha(total)}` : 'Choose how they pay'}</button>
     <button type="button" class="linkish" id="tillClear">Clear the sale</button>`;
+}
+
+function sumsHtml(sub, off) {
+  return off ? `<p><span>Toys</span><span>${kwacha(sub)}</span></p><p class="off"><span>Discount</span><span>−${kwacha(off)}</span></p>` : '';
 }
 
 function changeLine(total) {
@@ -203,14 +219,14 @@ function changeLine(total) {
 }
 
 function barHtml() {
-  return cart.length ? `<span>${cartCount(cart)} toy${cartCount(cart) === 1 ? '' : 's'} · ${kwacha(cartTotal(cart))}</span>
+  return cart.length ? `<span>${cartCount(cart)} toy${cartCount(cart) === 1 ? '' : 's'} · ${kwacha(sums().total)}</span>
     <button class="btn small" id="tillPay" type="button">Take payment</button>` : '';
 }
 
 // Something in the cart changed: redraw the cart, the bar and the ticks.
 function changed() {
   if (!root) return;
-  const total = cartTotal(cart);
+  const { total } = sums();
   if (cash !== '' && pay === 'cash' && Number(cash) < total && !document.activeElement?.matches?.('#tillCash')) cash = '';
   const side = $('#tillCart', root);
   if (side) side.innerHTML = cartHtml();
@@ -234,6 +250,8 @@ function wireCart(el) {
     if (s) { cart = cartStep(cart, s.dataset.id, Number(s.dataset.step)); if (!cart.length) closePanel(); return changed(); }
     const p = e.target.closest('[data-pay]');
     if (p) { pay = p.dataset.pay; if (pay !== 'cash') cash = ''; changed(); if (pay === 'cash') $('#tillCash', el)?.focus(); return; }
+    const d = e.target.closest('[data-disc]');
+    if (d) { disc = d.dataset.disc ? { kind: 'pct', value: d.dataset.disc } : { kind: '', value: '' }; return changed(); }
     const c = e.target.closest('[data-cash]');
     if (c) { cash = c.dataset.cash; return changed(); }
     if (e.target.closest('#tillDone')) return complete(e.target.closest('#tillDone'));
@@ -243,40 +261,53 @@ function wireCart(el) {
     const t = e.target;
     if (t.id === 'tillCash') {
       cash = t.value;
-      const total = cartTotal(cart);
+      const { total } = sums();
       const line = $('#tillChange', el);
       line.innerHTML = changeLine(total);
       line.classList.toggle('bad', cash !== '' && changeDue(total, cash) === null);
       $('#tillDone', el).disabled = !(cash === '' || changeDue(total, cash) !== null);
     } else if (t.dataset.price) {
       cart = cart.map((l) => (l.toy.id === t.dataset.price ? { ...l, price: Math.max(0, parseInt(t.value, 10) || 0) } : l));
-      $('.till-total b', el).textContent = kwacha(cartTotal(cart));
-      const bar = $('#tillBar', root);
-      if (bar) bar.innerHTML = barHtml();
+      quickSums(el);
+    } else if (t.id === 'tillDisc') {
+      disc = t.value === '' ? { kind: '', value: '' } : { kind: 'k', value: t.value };
+      $$('[data-disc]', el).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.disc === '' && !sums().off)));
+      quickSums(el);
     } else if (t.dataset.cust) {
       customer[t.dataset.cust] = t.value;
     }
   });
-  el.addEventListener('change', (e) => { if (e.target.dataset.price || e.target.id === 'tillCash') changed(); });
+  el.addEventListener('change', (e) => { if (e.target.dataset.price || e.target.id === 'tillCash' || e.target.id === 'tillDisc') changed(); });
+}
+
+// Update the money lines while typing, without redrawing the field being typed in.
+function quickSums(el) {
+  const { sub, off, total } = sums();
+  $('#tillSums', el).innerHTML = sumsHtml(sub, off);
+  $('.till-total b', el).textContent = kwacha(total);
+  const done = $('#tillDone', el);
+  if (done && pay) done.textContent = `Complete sale · ${kwacha(total)}`;
+  const bar = $('#tillBar', root);
+  if (bar) bar.innerHTML = barHtml();
 }
 
 function reset() {
-  cart = []; pay = ''; cash = ''; customer = { name: '', phone: '' };
+  cart = []; pay = ''; cash = ''; customer = { name: '', phone: '' }; disc = { kind: '', value: '' };
   changed();
 }
 
 async function complete(btn) {
-  const total = cartTotal(cart);
+  const { off, total } = sums();
   if (pay === 'cash' && cash !== '' && changeDue(total, cash) === null) return;
   busy(btn, true, 'Saving the sale…');
   const items = saleItems(cart, priceOk());
   const { data: sale, error } = await supabase.rpc('shop_sale', {
     p_items: items, p_customer_name: customer.name || null, p_phone: customer.phone || null,
-    p_payment: pay, p_cash: pay === 'cash' ? (cash === '' ? total : parseInt(cash, 10)) : null,
+    p_payment: pay, p_cash: pay === 'cash' ? (cash === '' ? total : parseInt(cash, 10)) : null, p_discount: off,
   });
   if (error) {
     busy(btn, false);
-    const msg = /function|schema cache|p_payment/i.test(error.message || '') && error.code !== 'P0001'
+    const msg = /function|schema cache|p_payment|p_discount/i.test(error.message || '') && error.code !== 'P0001'
       ? 'The database needs the latest update first. Ask the owner to run the new database file in Supabase.'
       : friendlyError(error);
     document.querySelectorAll('#tillErr').forEach((el) => { el.textContent = msg; });
@@ -289,58 +320,18 @@ async function complete(btn) {
   refreshBadges();
   await loadToys();
   refreshGrid();
-  receiptPanel(sale, items2 || [], phone);
+  saleDone(sale, items2 || [], phone);
 }
 
 // ------------------------------------------------------------------ receipt
-function receiptHtml(sale, items) {
-  const when = new Date(sale.paid_at || Date.now()).toLocaleString('en-GB', { timeZone: 'Africa/Lusaka', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function saleDone(sale, items, phone) {
   const change = sale.payment_method === 'cash' && sale.cash_given != null ? sale.cash_given - sale.total : null;
-  return `
-    <div class="receipt">
-      <img src="../assets/img/logo.svg" alt="" width="120" height="63">
-      <p class="rc-shop">${esc(shopName())}</p>
-      <p class="rc-meta">Receipt ${esc(sale.code)}<br>${esc(when)}${sale.customer_name && sale.customer_name !== 'Walk-in customer' ? `<br>${esc(sale.customer_name)}` : ''}</p>
-      <table>${items.map((it) => `<tr><td>${it.qty > 1 ? `${it.qty} × ` : ''}${esc(it.name)}<small>${esc(it.toy_code || '')}</small></td><td>${kwacha(it.price * it.qty)}</td></tr>`).join('')}</table>
-      <p class="rc-total"><span>Total</span><b>${kwacha(sale.total)}</b></p>
-      <p class="rc-meta">Paid with ${esc(payLabel(sale.payment_method))}${change !== null ? `<br>Cash ${kwacha(sale.cash_given)} · Change ${kwacha(change)}` : ''}</p>
-      <p class="rc-thanks">Thank you for shopping with us!</p>
-    </div>`;
-}
-
-export function printReceipt(html) {
-  let area = document.getElementById('printArea');
-  if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.append(area); }
-  area.innerHTML = html;
-  document.body.classList.add('printing');
-  const done = () => { document.body.classList.remove('printing'); area.innerHTML = ''; window.removeEventListener('afterprint', done); };
-  window.addEventListener('afterprint', done);
-  // Wait for the logo before printing.
-  const img = area.querySelector('img');
-  const go = () => setTimeout(() => window.print(), 50);
-  if (img && !img.complete) { img.onload = go; img.onerror = go; } else go();
-}
-
-function receiptPanel(sale, items, phone) {
-  const change = sale.payment_method === 'cash' && sale.cash_given != null ? sale.cash_given - sale.total : null;
-  const body = openPanel(`
-    <h2>Sold: ${kwacha(sale.total)}</h2>
-    ${change ? `<p class="till-change big">Give change: <b>${kwacha(change)}</b></p>` : ''}
-    ${receiptHtml(sale, items)}
-    <div class="row-actions" style="margin-top:14px">
-      <button type="button" class="btn ghost" id="rcPrint">Print receipt</button>
-      <a class="btn wa" id="rcWa" target="_blank" rel="noopener" ${phone ? `href="${esc(waLink(phone, receiptText(sale, items, shopName())))}"` : 'hidden'}>Send on WhatsApp</a>
-    </div>
-    ${phone ? '' : `<form id="rcWaForm" class="toolbar" style="margin-top:10px"><input type="tel" inputmode="tel" name="phone" placeholder="WhatsApp number for the receipt" autocomplete="off"><button class="btn wa small" type="submit">Send</button></form>`}
-    <button type="button" class="btn go block" style="margin-top:14px" data-close-panel>Next customer</button>`);
-  $('#rcPrint', body).onclick = () => printReceipt(receiptHtml(sale, items));
-  $('#rcWaForm', body)?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const p = String(new FormData(e.target).get('phone') || '').trim();
-    if (!p) return;
-    window.open(waLink(p, receiptText(sale, items, shopName())), '_blank', 'noopener');
+  receiptPanel(sale, items, {
+    title: `Sold: ${kwacha(sale.total)}`,
+    lead: change ? `<p class="till-change big">Give change: <b>${kwacha(change)}</b></p>` : '',
+    phone, done: 'Next customer',
+    onClose: () => { if (root && !NARROW.matches) $('#tq', root)?.focus(); },
   });
-  body.closest('dialog').addEventListener('close', () => { if (root && !NARROW.matches) $('#tq', root)?.focus(); });
 }
 
 // ------------------------------------------------------------------ page
@@ -433,8 +424,9 @@ async function showToday(day = lusakaDay()) {
       <p class="rc-meta">Cash-up ${esc(day)}${r.everyone ? '' : `<br>${esc(shared.me?.name || shared.me?.email || '')}`}</p>
       <table>${keys.map((k) => `<tr><td>${esc(payLabel(k))}</td><td>${kwacha(by[k] || 0)}</td></tr>`).join('')}</table>
       <p class="rc-total"><span>Total</span><b>${kwacha(r.total)}</b></p>
+      ${r.discounts ? `<p class="rc-meta">Discounts given: ${kwacha(r.discounts)}</p>` : ''}
       <p class="rc-meta">${r.count} sale${r.count === 1 ? '' : 's'} · ${r.toys} toy${r.toys === 1 ? '' : 's'}</p>
-      ${r.everyone && r.by_cashier.length > 1 ? `<table>${r.by_cashier.map((c) => `<tr><td>${esc(c.name)} (${c.count})</td><td>${kwacha(c.total)}</td></tr>`).join('')}</table>` : ''}
+      ${r.everyone && r.by_cashier.length > 1 ? `<table>${r.by_cashier.map((c) => `<tr><td>${esc(c.name)} (${c.count})${c.discounts ? `<small>Discounts ${kwacha(c.discounts)}</small>` : ''}</td><td>${kwacha(c.total)}</td></tr>`).join('')}</table>` : ''}
     </div>`;
   root.innerHTML = `
     <div class="page-head"><a class="back" href="#till" aria-label="Back to the till">‹</a><h1>${isToday ? "Today's sales" : 'Sales on ' + esc(day)}</h1></div>
@@ -442,13 +434,14 @@ async function showToday(day = lusakaDay()) {
     ${r.everyone ? `<div class="toolbar"><label class="field" style="margin:0"><span>Day</span><input type="date" id="tillDay" value="${esc(day)}" max="${lusakaDay()}"></label></div>` : ''}
     <div class="kpis till-kpis">
       ${keys.map((k) => `<div class="kpi"><div class="l">${esc(payLabel(k))}</div><div class="n">${kwacha(by[k] || 0)}</div></div>`).join('')}
+      ${r.discounts ? `<div class="kpi"><div class="l">Discounts given</div><div class="n">${kwacha(r.discounts)}</div></div>` : ''}
       <div class="kpi"><div class="l">Total, ${r.count} sale${r.count === 1 ? '' : 's'}</div><div class="n">${kwacha(r.total)}</div></div>
     </div>
-    ${r.everyone && r.by_cashier.length ? `<section class="card-box"><h2>By person</h2><table class="table"><tbody>${r.by_cashier.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.count} sale${c.count === 1 ? '' : 's'}</td><td class="num">${kwacha(c.total)}</td></tr>`).join('')}</tbody></table></section>` : ''}
+    ${r.everyone && r.by_cashier.length ? `<section class="card-box"><h2>By person</h2><table class="table"><tbody>${r.by_cashier.map((c) => `<tr><td>${esc(c.name)}</td><td>${c.count} sale${c.count === 1 ? '' : 's'}${c.discounts ? `<br><small>${kwacha(c.discounts)} off</small>` : ''}</td><td class="num">${kwacha(c.total)}</td></tr>`).join('')}</tbody></table></section>` : ''}
     <section class="card-box"><h2>Sales</h2>
       ${r.sales.length ? `<table class="table"><tbody>${r.sales.map((s) => `
         <tr><td>${time(s.paid_at)}</td><td>${esc(s.code)}<br><small>${s.toys} toy${s.toys === 1 ? '' : 's'}${r.everyone ? ` · ${esc(s.cashier)}` : ''}</small></td>
-          <td>${esc(payLabel(s.payment))}</td><td class="num">${kwacha(s.total)}</td>
+          <td>${esc(payLabel(s.payment))}</td><td class="num">${kwacha(s.total)}${s.discount ? `<br><small>${kwacha(s.discount)} off</small>` : ''}</td>
           <td><button type="button" class="btn ghost small" data-receipt="${s.id}">Receipt</button></td></tr>`).join('')}</tbody></table>`
         : '<p class="lead" style="margin:0">No shop sales yet.</p>'}
       <p class="sub">A mistake in a sale? The owner can cancel it in the Inbox; the toys go back into stock.</p>
@@ -463,6 +456,6 @@ async function showToday(day = lusakaDay()) {
       supabase.from('orders').select('*').eq('id', b.dataset.receipt).maybeSingle(),
       supabase.from('order_items').select('name, toy_code, price, qty').eq('order_id', b.dataset.receipt).order('id'),
     ]);
-    if (sale) receiptPanel(sale, items || [], sale.phone);
+    if (sale) receiptPanel(sale, items || []);
   };
 }

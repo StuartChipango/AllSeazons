@@ -3,6 +3,7 @@ import { supabase, imageUrl, friendlyError } from '../db.js';
 import { refreshBadges, can, shared } from './app.js';
 import { $, $$, toast, confirmBox, ago, dateLabel, busy } from './ui.js';
 import { wireSearchBox } from '../search.js';
+import { receiptPanel } from './sale-receipt.js';
 
 const TABS = [
   { key: 'open', label: 'To confirm', statuses: ['held', 'confirmed'] },
@@ -90,6 +91,7 @@ function orderCard(o) {
     `<button class="btn small ${cls}" data-status="${s}" data-id="${o.id}">${label}</button>`).join('');
   const canCancel = !['cancelled', 'expired', 'delivered'].includes(o.status);
   const canSticker = ['paid', 'packed', 'sent'].includes(o.status) && o.channel === 'online';
+  const canReceipt = ['paid', 'packed', 'sent', 'delivered'].includes(o.status);
   const count = items.reduce((n, it) => n + it.qty, 0);
   const colors = ['#f9ddea', '#dce6f6', '#e8f5c8', '#fef0c7', '#fde1d3'];
   const color = colors[(o.customer_name || '?').charCodeAt(0) % colors.length];
@@ -129,6 +131,7 @@ function orderCard(o) {
       <div class="row-actions">
         ${canCancel ? `<button class="btn small danger" data-status="cancelled" data-id="${o.id}">Cancel</button>` : ''}
         ${canSticker ? `<a class="btn small ghost" href="sticker.html?ids=${o.id}" target="_blank" rel="noopener">Print sticker</a>` : ''}
+        ${canReceipt ? `<button class="btn small wa" data-receipt="${o.id}">Receipt</button>` : ''}
         ${actions}
       </div>
     </article>`;
@@ -211,6 +214,7 @@ function wire() {
     render();
   });
   $$('[data-status]', root).forEach((b) => b.onclick = () => setStatus(b.dataset.id, b.dataset.status, b));
+  $$('[data-receipt]', root).forEach((b) => b.onclick = () => showReceipt(b.dataset.receipt));
   $$('[data-fee-for]', root).forEach((b) => b.onclick = () =>
     setFee(orders.find((x) => x.id === b.dataset.feeFor), Number(b.dataset.amount), b.dataset.size, b));
   $$('[data-fee-save]', root).forEach((b) => b.onclick = () => {
@@ -233,4 +237,16 @@ async function setStatus(id, status, button) {
   if (!['paid', 'packed', 'sent'].includes(status)) picked.delete(id);
   await load();
   refreshBadges();
+  // Paid: the receipt opens, ready to send to the customer's WhatsApp.
+  if (status === 'paid') showReceipt(id, { title: `${o.code} is paid`, lead: '<p class="lead">Send the customer their receipt.</p>' });
+}
+
+async function showReceipt(id, opts = {}) {
+  let o = orders.find((x) => x.id === id);
+  if (!o) {
+    const { data } = await supabase.from('orders').select('*, order_items(*)').eq('id', id).maybeSingle();
+    o = data;
+  }
+  if (!o) return toast('Could not find that order.', true);
+  receiptPanel(o, [...o.order_items].sort((a, b) => a.id - b.id), opts);
 }

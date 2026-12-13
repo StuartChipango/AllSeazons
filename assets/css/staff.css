@@ -557,3 +557,9 @@ html.cam-open, html.cam-open body { overflow: hidden; }
   body.printing { background: #fff; }
   #printArea .receipt { max-width: 72mm; margin: 0 auto; border: 0; padding: 0; color: #000; }
 }
+.receipt .rc-row { display: flex; justify-content: space-between; margin: 2px 0; font-size: 14px; }
+.receipt .rc-row.off { color: #1f7a3a; }
+.till-disc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.till-disc input { width: 96px; }
+.till-sums p { display: flex; justify-content: space-between; margin: 2px 0; color: var(--ink-2); }
+.till-sums p.off { color: #1f7a3a; font-weight: 600; }
