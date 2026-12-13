@@ -148,9 +148,11 @@ async function getKeys(db: Db): Promise<Vapid> {
   return { publicKey: again.data!.public_key, privateJwk: again.data!.private_jwk };
 }
 
-async function sendToAll(db: Db, vapid: Vapid, message: unknown, onlyEndpoint?: string) {
+// kind: only phones with that alert switched on (Me > Alerts).
+async function sendToAll(db: Db, vapid: Vapid, message: unknown, onlyEndpoint?: string, kind?: string) {
   let q = db.from("push_subscriptions").select("endpoint, p256dh, auth");
   if (onlyEndpoint) q = q.eq("endpoint", onlyEndpoint);
+  if (kind) q = q.contains("alerts", [kind]);
   const { data: subs } = await q;
   let sent = 0, failed = 0;
   await Promise.all((subs || []).map(async (s: Sub) => {
@@ -231,7 +233,23 @@ async function handle(req: Request): Promise<Response> {
       const message = await orderMessage(db, String(body.order_id));
       if (!message) return json({ skipped: true });
       const vapid = await getKeys(db);
-      return json(await sendToAll(db, vapid, message));
+      return json(await sendToAll(db, vapid, message, undefined, "order"));
+    }
+
+    if (body.action === "send") {
+      // Send what the database queued (till sales, low stock, reminders...).
+      // Anyone may ask; it only ever sends alerts the database made.
+      const { data: queued, error } = await db.rpc("alerts_take");
+      if (error) throw error;
+      const rows = (queued || []) as { kind: string; title: string; body: string; url: string; tag: string | null }[];
+      if (!rows.length) return json({ sent: 0 });
+      const vapid = await getKeys(db);
+      let sent = 0;
+      for (const a of rows) {
+        const out = await sendToAll(db, vapid, { title: a.title, body: a.body, tag: a.tag || a.kind, url: a.url, kind: a.kind }, undefined, a.kind);
+        sent += out.sent;
+      }
+      return json({ alerts: rows.length, sent });
     }
 
     return json({ error: "Nothing to do." }, 400);

@@ -125,3 +125,100 @@ test('only staff can save a phone for alerts, and nobody can read the keys', asy
   await as('authenticated', 'owner@allseazons.test', () => db.query('select push_unsubscribe($1)', [sub.endpoint]));
   assert.equal((await db.query('select count(*)::int c from push_subscriptions')).rows[0].c, 0);
 });
+
+// ---------- alert switches ----------
+const phone = (id, alerts) => db.query(
+  `insert into push_subscriptions (endpoint, p256dh, auth, staff_email, alerts) values ($1, 'k', 'a', 'owner@allseazons.test', $2)
+   on conflict (endpoint) do update set alerts = excluded.alerts`, [`https://push.test/${id}`, alerts]);
+const queued = async () => (await db.query('select kind, title, body from alert_queue order by id')).rows;
+const clean = () => db.query('truncate alert_queue, net.calls, push_subscriptions');
+
+test('a phone picks its own alerts, and only real kinds are kept', async () => {
+  await clean();
+  await phone('a', '{order}');
+  const r = await as('authenticated', 'owner@allseazons.test', () => db.query(
+    'select push_set_alerts($1, $2) as v', ['https://push.test/a', ['sale', 'low_stock', 'nonsense', 'sale']]));
+  assert.deepEqual(r.rows[0].v, ['low_stock', 'sale']);
+  await assert.rejects(as('authenticated', 'someone@else.test', () => db.query('select push_set_alerts($1, $2)', ['https://push.test/a', ['sale']])), /Staff only/);
+  await assert.rejects(as('authenticated', 'owner@allseazons.test', () => db.query('select push_set_alerts($1, $2)', ['https://push.test/zzz', ['sale']])), /Turn alerts on/);
+  await assert.rejects(as('anon', null, () => db.query('select * from alert_queue')));
+  await assert.rejects(as('authenticated', 'owner@allseazons.test', () => db.query('select * from alerts_take()')));
+});
+
+test('a till sale rings only when a phone wants till sales', async () => {
+  await clean();
+  await db.query(`insert into staff(email, roles) values ('till@allseazons.test', '{till}') on conflict do nothing`);
+  const { rows: [t] } = await db.query(`insert into toys (name, price, status, image_path, quantity) values ('Kite', 60, 'available', 'x.jpg', 5) returning id`);
+  const sell = () => as('authenticated', 'till@allseazons.test', () => db.query('select * from shop_sale($1)', [JSON.stringify([{ toy_id: t.id }])]));
+  await sell();
+  assert.deepEqual(await queued(), []);
+  await phone('a', '{order,sale}');
+  await sell();
+  const q = await queued();
+  assert.equal(q.length, 1);
+  assert.equal(q[0].kind, 'sale');
+  assert.match(q[0].title, /^Till sale K60$/);
+  assert.deepEqual((await calls()).at(-1), { action: 'send' });
+  const sent = (await db.query('select * from alerts_take()')).rows;
+  assert.equal(sent.length, 1);
+  assert.equal((await db.query('select * from alerts_take()')).rows.length, 0, 'each alert goes out once');
+});
+
+test('low stock rings when a toy with several drops to its last one, not for one-offs', async () => {
+  await clean();
+  await phone('a', '{low_stock}');
+  const { rows: [many] } = await db.query(`insert into toys (name, price, status, image_path, quantity) values ('Ball', 30, 'available', 'x.jpg', 3) returning id, code`);
+  const { rows: [one] } = await db.query(`insert into toys (name, price, status, image_path, quantity) values ('Doll', 30, 'available', 'x.jpg', 1) returning id`);
+  await db.query('update toys set quantity = 2 where id = $1', [many.id]);
+  assert.deepEqual(await queued(), []);
+  await db.query('update toys set quantity = 1 where id = $1', [many.id]);
+  await db.query('update toys set quantity = 0 where id = $1', [one.id]);
+  await db.query('update toys set quantity = 0 where id = $1', [many.id]);
+  const q = await queued();
+  assert.equal(q.length, 1);
+  assert.equal(q[0].title, 'Low stock: Ball');
+  assert.equal(q[0].body, `${many.code} · only 1 left`);
+});
+
+test('the timed checks: holds running out, orders not collected, to-do, day summary', async () => {
+  await clean();
+  await phone('a', '{waiting,collect,reminders,summary}');
+  await db.query('update settings set collect_days = 3 where id = 1');
+  // 19:00 in Lusaka (17:00 UTC) on a fixed day.
+  const at = '2026-12-14T17:00:00Z';
+  const { rows: [held] } = await db.query(`insert into orders (customer_name, phone, status, delivery_method, hold_until)
+    values ('Mary Phiri', '0977000001', 'held', 'pickup', $1::timestamptz + interval '20 minutes') returning code`, [at]);
+  const { rows: [old] } = await db.query(`insert into orders (customer_name, phone, status, delivery_method, paid_at, created_at)
+    values ('John Zulu', '0977000002', 'paid', 'pickup', $1::timestamptz - interval '5 days', $1::timestamptz - interval '5 days') returning code`, [at]);
+  await db.query(`insert into orders (customer_name, phone, status, delivery_method, paid_at)
+    values ('Ann Mwale', '0977000003', 'paid', 'pickup', $1::timestamptz - interval '1 day')`, [at]);
+  await db.query(`insert into orders (customer_name, phone, status, delivery_method, paid_at, created_at)
+    values ('Yango Person', '0977000004', 'paid', 'yango', $1::timestamptz - interval '9 days', $1::timestamptz - interval '9 days')`, [at]);
+  await db.query(`insert into orders (customer_name, channel, status, total, item_count, paid_at, created_at)
+    values ('Walk in', 'shop', 'paid', 150, 1, $1::timestamptz - interval '2 hours', $1::timestamptz - interval '2 hours')`, [at]);
+  await db.query(`insert into toys (name, price, status) values ('No photo yet', 30, 'review')`);
+
+  assert.equal((await db.query('select alerts_tick($1) as n', [at])).rows[0].n, 4);
+  const q = Object.fromEntries((await queued()).map((a) => [a.kind, a]));
+  assert.equal(q.waiting.title, `Order ${held.code} is waiting`);
+  assert.match(q.waiting.body, /^Mary's hold runs out at 19:20\./);
+  assert.equal(q.collect.title, '1 order has not been collected');
+  assert.match(q.collect.body, new RegExp(`^Waiting more than 3 days: ${old.code}\\.`));
+  assert.match(q.reminders.body, /toys? to review/);
+  assert.match(q.reminders.body, /need a photo/);
+  assert.equal(q.summary.title, 'Today: K150');
+  assert.match(q.summary.body, /^1 till sale · /);
+  // Running again the same day adds nothing new.
+  assert.equal((await db.query('select alerts_tick($1) as n', [at])).rows[0].n, 0);
+
+  // 07:00 in Lusaka: too early for the to-do, collection and summary.
+  await db.query('truncate alert_queue');
+  assert.equal((await db.query('select alerts_tick($1) as n', ['2026-12-15T05:00:00Z'])).rows[0].n, 0);
+});
+
+test('alerts nobody switched on are not queued', async () => {
+  await clean();
+  await phone('a', '{order}');
+  assert.equal((await db.query(`select alerts_tick('2026-12-14T17:00:00Z') as n`)).rows[0].n, 0);
+  assert.deepEqual(await queued(), []);
+});

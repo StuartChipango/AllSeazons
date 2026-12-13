@@ -149,7 +149,8 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
     if (seenAlerts.has(m.tag)) return;
     seenAlerts.add(m.tag);
   }
-  if (document.visibilityState === 'visible') playChaChing();
+  // Money alerts cha-ching; reminders and stock alerts only show.
+  if (document.visibilityState === 'visible' && (!m.kind || m.kind === 'order' || m.kind === 'sale')) playChaChing();
   toast(m.title || 'New order');
   const page = location.hash.slice(1).split('?')[0] || 'home';
   if (page === 'orders' || page === 'home') route(); else refreshBadges();
