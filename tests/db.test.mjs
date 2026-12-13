@@ -305,7 +305,7 @@ test('each job can only do its own work', async () => {
   assert.equal(await stockP(async () => (await db.query(`update toys set price=100 where id=$1`, [t.id])).rowCount), 1);
   assert.equal((await call(stockP, `select approve_toys(array[$1::uuid]) n`, [t.id])).n, 1);
   // Stock cannot sell; Sales can. Both can see the stock.
-  await assert.rejects(call(stockP, `select shop_sale($1)`, [JSON.stringify([{ toy_id: t.id }])]), /Only Sales/);
+  await assert.rejects(call(stockP, `select shop_sale($1)`, [JSON.stringify([{ toy_id: t.id }])]), /Only Till or Sales/);
   const sale = await call(salesP, `select * from shop_sale($1)`, [JSON.stringify([{ toy_id: t.id }])]);
   assert.equal(sale.status, 'paid');
   assert.ok((await stockP(async () => (await db.query('select id from toys')).rowCount)) > 0);
@@ -322,6 +322,67 @@ test('each job can only do its own work', async () => {
   assert.ok(log.some((l) => l.action === 'order_cancelled' && l.actor === 'owner@allseazons.test'));
   assert.equal(await salesP(async () => (await db.query('select * from activity')).rowCount), 0);
   assert.ok(await staff(async () => (await db.query('select * from activity')).rowCount) > 0);
+});
+
+test('the till: cashier-only login sells at shelf prices, takes the payment and sees the day', async () => {
+  await call(staff, `select staff_add('Mwila', 'cashier1', 'secret1', '{till}')`);
+  await call(staff, `select staff_add('Bupe', 'shop9', 'secret1', '{sales}')`);
+  const cashier = asEmail('cashier1@staff.allseazons.shop');
+  const sales = asEmail('shop9@staff.allseazons.shop');
+  const many = await addToy({ name: 'Tea set', price: 120, quantity: 3 });
+  const cheap = await addToy({ name: 'Ball', price: 40, sale_price: 30 });
+  // The cashier cannot change prices or stock directly.
+  assert.equal(await cashier(async () => (await db.query(`update toys set price=1 where id=$1`, [many.id])).rowCount), 0);
+  await assert.rejects(call(cashier, `select toy_sold_out($1)`, [many.id]), /Only Sales or Stock/);
+  // A typed price is ignored for the cashier: the shelf (or special) price is used.
+  const sale = await call(cashier, `select * from shop_sale($1, null, null, 'cash', 500)`,
+    [JSON.stringify([{ toy_id: many.id, qty: 2, price: 1 }, { toy_id: cheap.id, price: 1 }])]);
+  assert.equal(sale.status, 'paid');
+  assert.equal(sale.total, 2 * 120 + 30);
+  assert.equal(sale.payment_method, 'cash');
+  assert.equal(sale.cash_given, 500);
+  assert.equal(sale.sold_by, 'cashier1@staff.allseazons.shop');
+  assert.equal((await toy(many.id)).quantity, 1);
+  assert.equal((await toy(many.id)).status, 'available');
+  assert.equal((await toy(cheap.id)).status, 'sold');
+  // Not enough cash, unknown payment, or more than in stock: nothing is sold.
+  await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'cash', 50)`, [JSON.stringify([{ toy_id: many.id }])]), /less than the total/);
+  await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'cheque')`, [JSON.stringify([{ toy_id: many.id }])]), /Choose how/);
+  await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'mtn')`, [JSON.stringify([{ toy_id: many.id, qty: 2 }])]), /just sold/);
+  assert.equal((await toy(many.id)).quantity, 1);
+  // Owners (Stock) may change a price at the till.
+  const owned = await call(staff, `select * from shop_sale($1, 'Ruth', '0977 000 111', 'airtel')`,
+    [JSON.stringify([{ toy_id: many.id, price: 100 }])]);
+  assert.equal(owned.total, 100);
+  assert.equal(owned.phone, '0977000111');
+  // The cashier sees only shop sales, never website orders with customer details.
+  const web = await addToy({ name: 'Web toy' });
+  const r = await place([{ toy_id: web.id }]);
+  const seen = await cashier(async () => (await db.query('select code, channel from orders')).rows);
+  assert.ok(seen.some((o) => o.code === sale.code));
+  assert.ok(!seen.some((o) => o.code === r.code));
+  assert.ok(seen.every((o) => o.channel === 'shop'));
+  assert.equal(await cashier(async () => (await db.query(
+    'select count(*)::int n from order_items oi join orders o on o.id = oi.order_id where o.code = $1', [r.code])).rows[0].n), 0);
+  assert.ok(await sales(async () => (await db.query('select 1 from orders where code = $1', [r.code])).rowCount) === 1);
+  // The day: the cashier sees their own sales; Sales staff see everyone's.
+  const mine = (await call(cashier, `select till_day() d`)).d;
+  assert.equal(mine.everyone, false);
+  assert.equal(mine.count, 1);
+  assert.equal(mine.total, 270);
+  assert.equal(mine.by_payment.cash, 270);
+  assert.equal(mine.sales[0].cashier, 'Mwila');
+  const all = (await call(sales, `select till_day() d`)).d;
+  assert.equal(all.everyone, true);
+  assert.ok(all.count >= 2);
+  assert.equal(all.by_payment.airtel >= 100, true);
+  await assert.rejects(call(stranger, `select till_day()`), /Staff only/);
+  // Till staff cannot add staff, cancel sales or see the log.
+  await assert.rejects(call(cashier, `select set_order_status($1,'cancelled')`, [sale.id]), /Only Sales/);
+  // The sale counts in the books.
+  const year = new Date().getFullYear();
+  const rep = (await call(staff, `select books_report($1) r`, [year])).r;
+  assert.ok(rep.months.reduce((s, m) => s + m.shop_sales, 0) >= 370);
 });
 
 test('switching someone off locks them out, and there is always an owner', async () => {

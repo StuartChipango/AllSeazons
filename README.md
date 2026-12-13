@@ -3,7 +3,7 @@
 A toy shop for pre-loved and new toys in Zambia.
 
 - **Shop** (`/`): live stock, specials and sold toys, filters for boys/girls/neutral, used/new, price and age. Checkout holds the toys and opens WhatsApp with a labelled order message and a link to the order's pictures (`order.html`).
-- **Staff app** (`/staff/`): add toys from photos (AI names them and the frame is drawn automatically), review and approve, stock, orders with parcel stickers, walk-in sales, boxes and cost per toy, settings.
+- **Staff app** (`/staff/`): add toys from photos (AI names them and the frame is drawn automatically), review and approve, stock, orders with parcel stickers, the shop till (scan or tap, cash/MTN/Airtel/card, receipts, cash-up, a till-only cashier sign-in), boxes and cost per toy, settings.
 - **Database**: Supabase (Postgres, sign-in, photo storage, live updates). All stock rules live in [`supabase/schema.sql`](supabase/schema.sql).
 - **AI labelling**: a Supabase Edge Function calling Claude ([`supabase/functions/label-toy`](supabase/functions/label-toy/index.ts)).
 
@@ -17,6 +17,7 @@ staff/                        staff app and sticker printing
 assets/js/lib.js              shared helpers (prices, WhatsApp message, CSV)
 assets/js/frame.js            draws the boys/girls/neutral frame and USED/NEW tag
 assets/js/shop.js             shop
+assets/js/till-lib.js          till cart, change and receipt helpers
 assets/js/track.js            counts shop visits and where they came from (see SETUP.md step 6)
 assets/js/staff/*.js          staff app pages
 assets/vendor/supabase.js     supabase-js 2.45.4, bundled

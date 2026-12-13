@@ -505,3 +505,55 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .order .fee-box input[type=number] { width: 96px; min-height: 36px; padding: 2px 8px; }
 .order .fee-box small, .order .money small { color: var(--muted); font-weight: 600; }
 .warn-text { color: var(--warn); font-weight: 700; }
+
+/* The till: toys on the left, the sale on the right (on phones the sale
+   opens from the bar at the bottom). */
+.till { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start; }
+.till-cart { position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow: auto; border: 2.5px solid var(--ink); border-radius: 22px; background: #fff; padding: 16px; box-shadow: var(--pop-sm); }
+.till-cart h2 small, .till-cart-panel h2 small { font: 600 14px var(--body); color: var(--muted); margin-left: 6px; }
+@media (max-width: 820px) { .till { grid-template-columns: 1fr; } .till-cart { display: none; } }
+.pick .till-qty { position: absolute; top: 6px; right: 36px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 13px; background: var(--yellow); border: 2px solid var(--ink); display: grid; place-items: center; font: 700 13px var(--display); font-style: normal; }
+.pick small { display: block; color: var(--muted); font-weight: 600; }
+.till-lines { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; }
+.till-lines li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-areas: "img nm nm" "img qt pr"; gap: 2px 8px; align-items: center; padding-bottom: 8px; border-bottom: 1.5px dashed var(--line); }
+.till-lines img { grid-area: img; width: 44px; height: 44px; object-fit: cover; border-radius: 10px; border: 2px solid var(--ink); }
+.till-lines .nm { grid-area: nm; font-weight: 700; font-size: 14px; }
+.till-lines .nm small { display: block; color: var(--muted); font-weight: 600; font-size: 12px; }
+.till-lines .qt { grid-area: qt; display: flex; align-items: center; gap: 8px; }
+.till-lines .qt .btn { min-width: 38px; min-height: 38px; padding: 0; font-size: 20px; }
+.till-lines .pr { grid-area: pr; font: 700 16px var(--display); text-align: right; }
+.till-lines input.pr { width: 90px; }
+.till-total { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0 12px; font-weight: 800; }
+.till-total b { font: 700 30px var(--display); }
+.till-pay, .till-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.till-pay .chip { flex: 1 1 40%; min-height: 48px; justify-content: center; font-size: 15px; }
+.till-quick { margin: -4px 0 8px; }
+.till-change { font-weight: 700; margin: 4px 0 10px; }
+.till-change b { font: 700 22px var(--display); }
+.till-change.bad { color: var(--bad); }
+.till-change.big { padding: 12px 16px; border-radius: 16px; background: var(--yellow); border: 2.5px solid var(--ink); font-size: 18px; }
+.till-cust summary { cursor: pointer; font-weight: 700; font-size: 13px; color: var(--muted); margin: 6px 0 8px; }
+.till-done { min-height: 60px; font-size: 18px; margin-top: 6px; }
+.till-cart .linkish, .till-cart-panel .linkish { display: block; margin: 12px auto 0; }
+.till-kpis { margin-bottom: 16px; }
+
+/* Receipts: on screen, and printed on a till printer (80 mm roll) or A4. */
+.receipt { max-width: 320px; margin: 10px auto 0; padding: 16px; border: 2px dashed var(--line); border-radius: 12px; background: #fff; font: 500 14px var(--body); text-align: center; }
+.receipt img { display: block; margin: 0 auto 6px; }
+.receipt .rc-shop { font: 700 18px var(--display); margin: 0; }
+.receipt .rc-meta { color: var(--ink-2); font-size: 13px; margin: 6px 0; }
+.receipt table { width: 100%; border-collapse: collapse; margin: 10px 0; text-align: left; }
+.receipt td { padding: 4px 0; vertical-align: top; border-bottom: 1px dotted var(--line); }
+.receipt td small { display: block; color: var(--muted); font-size: 11px; }
+.receipt td + td { text-align: right; white-space: nowrap; padding-left: 8px; }
+.receipt .rc-total { display: flex; justify-content: space-between; font-weight: 800; margin: 6px 0; }
+.receipt .rc-total b { font: 700 20px var(--display); }
+.receipt .rc-thanks { margin: 10px 0 0; font: 600 14px var(--display); }
+#printArea { display: none; }
+@media print {
+  @page { margin: 4mm; }
+  body.printing > *:not(#printArea) { display: none !important; }
+  body.printing #printArea { display: block; }
+  body.printing { background: #fff; }
+  #printArea .receipt { max-width: 72mm; margin: 0 auto; border: 0; padding: 0; color: #000; }
+}

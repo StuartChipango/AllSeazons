@@ -151,7 +151,7 @@ async function bulk(action, button) {
   const ids = [...selected];
   const picked = toys.filter((t) => selected.has(t.id));
   if (action === 'clear') { selected.clear(); return render(); }
-  if (action === 'sell') return sellPanel(picked);
+  if (action === 'sell') return toTill(picked);
   if (action === 'social') return socialPack(picked, button);
   if (action === 'catalog') return openCatalog(picked);
   let changes;
@@ -175,38 +175,12 @@ async function bulk(action, button) {
   await load();
 }
 
-export function sellPanel(picked, done = load) {
-  const ok = picked.filter((t) => t.status === 'available');
-  const body = openPanel(`
-    <h2>Sell in the shop</h2>
-    <p class="lead">Records a walk-in sale and takes these toys off the website.</p>
-    ${ok.length < picked.length ? `<p class="notice">${picked.length - ok.length} selected toy(s) are not available and were left out.</p>` : ''}
-    <table class="table"><tbody>${ok.map((t) => `
-      <tr><td>${esc(t.name)}<br><small>${esc(t.code)}</small></td>
-      <td style="width:120px"><input type="number" min="0" data-price="${t.id}" value="${effectivePrice(t)}" aria-label="Price"></td></tr>`).join('')}
-    </tbody></table>
-    <label class="field" style="margin-top:12px"><span>Customer name (optional)</span><input type="text" id="saleName"></label>
-    <label class="field"><span>Phone (optional)</span><input type="tel" id="salePhone"></label>
-    <p><strong id="saleTotal"></strong></p>
-    <div class="row-actions"><button class="btn" id="doSale" ${ok.length ? '' : 'disabled'}>Record sale</button></div>`);
-  const total = () => {
-    const sum = $$('[data-price]', body).reduce((s, i) => s + (parseInt(i.value, 10) || 0), 0);
-    $('#saleTotal', body).textContent = `Total ${kwacha(sum)}`;
-  };
-  $$('[data-price]', body).forEach((i) => i.oninput = total);
-  total();
-  $('#doSale', body).onclick = async (e) => {
-    busy(e.target, true, 'Saving…');
-    const items = $$('[data-price]', body).map((i) => ({ toy_id: i.dataset.price, qty: 1, price: parseInt(i.value, 10) || 0 }));
-    const { data, error } = await supabase.rpc('shop_sale', {
-      p_items: items, p_customer_name: $('#saleName', body).value, p_phone: $('#salePhone', body).value,
-    });
-    if (error) { busy(e.target, false); return toast(friendlyError(error), true); }
-    toast(`Sale ${data.code} recorded: ${kwacha(data.total)}`);
-    closePanel();
-    selected.clear();
-    done();
-  };
+// Selling from the Stock page: the picked toys go into the till's sale.
+function toTill(picked) {
+  shared.tillPicks = picked.filter((t) => t.status === 'available');
+  if (!shared.tillPicks.length) return toast('None of these toys are on sale.', true);
+  closePanel();
+  location.hash = '#till';
 }
 
 function edit(t) {
@@ -341,7 +315,7 @@ function edit(t) {
     load();
   }));
 
-  $('#sellOne', body)?.addEventListener('click', () => sellPanel([t]));
+  $('#sellOne', body)?.addEventListener('click', () => toTill([t]));
   $('#relistOne', body)?.addEventListener('click', async () => {
     const { relistPanel } = await import('./sale.js');
     relistPanel(t, load);

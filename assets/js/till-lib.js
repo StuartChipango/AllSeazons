@@ -1,0 +1,85 @@
+// The shop till: cart, change and receipt helpers (no page or database code,
+// so they can be tested on their own).
+import { effectivePrice, kwacha } from './lib.js';
+
+// Ways a customer pays at the till. No tax lines anywhere on a receipt:
+// turnover tax is worked out in the Books, never charged to the customer.
+export const TILL_PAY = {
+  cash: 'Cash',
+  mtn: 'MTN Money',
+  airtel: 'Airtel Money',
+  card: 'Card',
+};
+export const payLabel = (key) => TILL_PAY[key] || (key === 'bank' ? 'Bank' : key === 'other' ? 'Other' : 'Not recorded');
+
+// A cart is a list of { toy, qty, price }. Adding a toy that is already in
+// the cart adds one more, never more than the shop has.
+export function cartAdd(cart, toy) {
+  const line = cart.find((l) => l.toy.id === toy.id);
+  const have = Math.max(0, toy.quantity ?? 1);
+  if (line) {
+    if (line.qty >= have) return { cart, ok: false, reason: `Only ${have} ${toy.name} in stock` };
+    return { cart: cart.map((l) => (l === line ? { ...l, qty: l.qty + 1 } : l)), ok: true };
+  }
+  if (have < 1) return { cart, ok: false, reason: `${toy.name} is out of stock` };
+  return { cart: [...cart, { toy, qty: 1, price: effectivePrice(toy) }], ok: true };
+}
+
+// Change a line's count by +1 / -1; zero takes it out of the cart.
+export function cartStep(cart, toyId, step) {
+  return cart
+    .map((l) => (l.toy.id === toyId ? { ...l, qty: Math.min(Math.max(0, l.qty + step), Math.max(1, l.toy.quantity ?? 1)) } : l))
+    .filter((l) => l.qty > 0);
+}
+
+export const cartCount = (cart) => cart.reduce((n, l) => n + l.qty, 0);
+export const cartTotal = (cart) => cart.reduce((s, l) => s + Math.max(0, Math.round(l.price || 0)) * l.qty, 0);
+
+// Change to give back, or null when the cash is not enough yet.
+export function changeDue(total, given) {
+  const g = Number(given);
+  if (!Number.isFinite(g) || g < total) return null;
+  return Math.round(g - total);
+}
+
+// Quick cash buttons: the exact amount, then the next round notes up.
+export function quickCash(total) {
+  if (!(total > 0)) return [];
+  const out = [total];
+  for (const step of [50, 100, 200, 500]) {
+    const up = Math.ceil(total / step) * step;
+    if (up > total && !out.includes(up)) out.push(up);
+  }
+  return out.slice(0, 4);
+}
+
+// A toy's tag code typed or scanned at the till (AS-0123, as-123, 0123).
+export function findByCode(toys, text) {
+  const raw = String(text || '').trim().toUpperCase().replace(/\s+/g, '');
+  if (!raw) return null;
+  const exact = toys.find((t) => String(t.code || '').toUpperCase() === raw);
+  if (exact) return exact;
+  const digits = raw.replace(/^AS-?/, '');
+  if (!/^\d+$/.test(digits)) return null;
+  const code = 'AS-' + digits.padStart(4, '0');
+  return toys.find((t) => String(t.code || '').toUpperCase() === code) || null;
+}
+
+// Receipt as WhatsApp text. sale = the order row; items = its order_items.
+export function receiptText(sale, items, shopName = 'All Seazons Play') {
+  const when = new Date(sale.paid_at || sale.created_at || Date.now());
+  const lines = [
+    `*${shopName}* receipt ${sale.code}`,
+    when.toLocaleString('en-GB', { timeZone: 'Africa/Lusaka', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    '',
+    ...items.map((it) => `${it.qty > 1 ? `${it.qty} x ` : ''}${it.name} - ${kwacha(it.price * it.qty)}`),
+    '',
+    `*Total: ${kwacha(sale.total)}*`,
+    `Paid with ${payLabel(sale.payment_method)}`,
+  ];
+  if (sale.payment_method === 'cash' && sale.cash_given != null) {
+    lines.push(`Cash ${kwacha(sale.cash_given)}, change ${kwacha(sale.cash_given - sale.total)}`);
+  }
+  lines.push('', 'Thank you for shopping with us!');
+  return lines.join('\n');
+}

@@ -269,9 +269,10 @@ export function relistPanel(t, done) {
   };
 }
 
-async function shopSale() {
-  const { sellPanel } = await import('./inventory.js');
-  sellPanel(chosen(), () => { picked.clear(); refreshBadges(); location.hash = '#orders'; });
+function shopSale() {
+  shared.tillPicks = chosen();
+  picked.clear();
+  location.hash = '#till';
 }
 
 function waPanel() {

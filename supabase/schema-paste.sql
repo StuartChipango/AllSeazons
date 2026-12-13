@@ -11,7 +11,7 @@ alter table public.staff alter column roles set default '{}';
 alter table public.staff alter column roles set not null;
 alter table public.staff drop constraint if exists staff_roles_check;
 alter table public.staff add constraint staff_roles_check
-check (roles <@ array['owner', 'stock', 'sales']::text[]);
+check (roles <@ array['owner', 'stock', 'sales', 'till']::text[]);
 alter table public.staff add column if not exists active boolean not null default true;
 alter table public.staff add column if not exists login text;
 create or replace function public._my_email() returns text
@@ -166,7 +166,14 @@ delivered_at timestamptz,
 updated_at timestamptz not null default now()
 );
 alter table public.orders add column if not exists delivery_estimate int;
+alter table public.orders add column if not exists payment_method text;
+alter table public.orders drop constraint if exists orders_payment_method_check;
+alter table public.orders add constraint orders_payment_method_check
+check (payment_method in ('cash', 'mtn', 'airtel', 'card', 'bank', 'other'));
+alter table public.orders add column if not exists cash_given int check (cash_given >= 0);
+alter table public.orders add column if not exists sold_by text;
 create index if not exists orders_status_idx on public.orders (status);
+create index if not exists orders_shop_day_idx on public.orders (channel, paid_at);
 create index if not exists orders_phone_idx on public.orders (phone);
 create table if not exists public.order_items (
 id bigserial primary key,
@@ -511,6 +518,7 @@ raise exception '%', case p_role
 when 'owner' then 'Only the owner can do this.'
 when 'stock' then 'Only Stock staff can do this.'
 when 'sales' then 'Only Sales staff can do this.'
+when 'till' then 'Only Till or Sales staff can do this.'
 else 'Staff only.' end using errcode = '42501';
 end if;
 end;
@@ -615,23 +623,41 @@ perform public._log('delivery_fee', o.code || ' delivery fee K' || p_fee
 return o;
 end;
 $$;
+drop function if exists public.shop_sale(jsonb, text, text);
+create or replace function public._require_till() returns void
+language plpgsql stable security definer set search_path = public as $$
+begin
+perform public._require_staff();
+if not (public.has_role('sales') or public.has_role('till')) then
+raise exception 'Only Till or Sales staff can do this.' using errcode = '42501';
+end if;
+end;
+$$;
 create or replace function public.shop_sale(p_items jsonb, p_customer_name text default null,
-p_phone text default null) returns public.orders
+p_phone text default null, p_payment text default null,
+p_cash int default null) returns public.orders
 language plpgsql security definer set search_path = public as $$
 declare
 o public.orders;
+v_price_ok boolean := public.has_role('stock');
 begin
-perform public._require_role('sales');
+perform public._require_till();
 if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) = 0 then
 raise exception 'Pick at least one toy.' using errcode = 'P0001';
 end if;
-insert into public.orders (channel, status, customer_name, phone, location, delivery_method)
+if p_payment is not null and p_payment not in ('cash', 'mtn', 'airtel', 'card', 'bank', 'other') then
+raise exception 'Choose how the customer paid.' using errcode = 'P0001';
+end if;
+insert into public.orders (channel, status, customer_name, phone, location, delivery_method, payment_method, sold_by)
 values ('shop', 'held', coalesce(nullif(btrim(p_customer_name), ''), 'Walk-in customer'),
-nullif(regexp_replace(coalesce(p_phone, ''), '[^0-9+]', '', 'g'), ''), 'shop', 'walk_in')
+nullif(regexp_replace(coalesce(p_phone, ''), '[^0-9+]', '', 'g'), ''), 'shop', 'walk_in',
+p_payment, nullif(public._my_email(), ''))
 returning * into o;
 insert into public.order_items (order_id, toy_id, toy_code, name, condition, price, qty, image_path)
 select o.id, t.id, t.code, t.name, t.condition,
-coalesce(nullif(x.price, 0), t.sale_price, t.price), x.qty, coalesce(t.photo_path, t.image_path)
+case when v_price_ok and x.price is not null and x.price >= 0 then x.price
+else coalesce(t.sale_price, t.price) end,
+x.qty, coalesce(t.photo_path, t.image_path)
 from (
 select (e->>'toy_id')::uuid as toy_id,
 sum(greatest(coalesce((e->>'qty')::int, 1), 1))::int as qty,
@@ -648,7 +674,51 @@ from (select coalesce(sum(qty), 0)::int cnt, coalesce(sum(price * qty), 0)::int 
 from public.order_items where order_id = o.id) x
 where o2.id = o.id
 returning o2.* into o;
+if p_payment = 'cash' and p_cash is not null then
+if p_cash < o.total then
+raise exception 'The cash given (K%) is less than the total (K%).', p_cash, o.total using errcode = 'P0001';
+end if;
+update public.orders set cash_given = p_cash where id = o.id returning * into o;
+end if;
 return o;
+end;
+$$;
+create or replace function public.till_day(p_day date default null) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+v_day date := coalesce(p_day, (now() at time zone 'Africa/Lusaka')::date);
+v_all boolean := public.has_role('sales');
+v_me text := public._my_email();
+v_out jsonb;
+begin
+perform public._require_till();
+with s as (
+select o.id, o.code, o.paid_at, o.total, o.item_count, o.customer_name,
+coalesce(o.payment_method, 'unknown') as pay, o.cash_given, o.sold_by,
+coalesce(st.name, st.login, o.sold_by, 'Unknown') as cashier
+from public.orders o
+left join public.staff st on lower(st.email) = lower(o.sold_by)
+where o.channel = 'shop' and o.status in ('paid', 'packed', 'sent', 'delivered')
+and o.paid_at >= (v_day::timestamp at time zone 'Africa/Lusaka')
+and o.paid_at < ((v_day + 1)::timestamp at time zone 'Africa/Lusaka')
+and (v_all or lower(coalesce(o.sold_by, '')) = v_me)
+)
+select jsonb_build_object(
+'day', to_char(v_day, 'YYYY-MM-DD'),
+'everyone', v_all,
+'count', (select count(*) from s),
+'toys', (select coalesce(sum(item_count), 0) from s),
+'total', (select coalesce(sum(total), 0) from s),
+'by_payment', (select coalesce(jsonb_object_agg(pay, amt), '{}'::jsonb)
+from (select pay, sum(total) amt from s group by pay) p),
+'by_cashier', (select coalesce(jsonb_agg(jsonb_build_object('name', cashier, 'count', n, 'total', amt) order by amt desc), '[]'::jsonb)
+from (select cashier, count(*) n, sum(total) amt from s group by cashier) c),
+'sales', (select coalesce(jsonb_agg(jsonb_build_object(
+'id', id, 'code', code, 'paid_at', paid_at, 'total', total, 'toys', item_count,
+'customer', customer_name, 'payment', pay, 'cashier', cashier) order by paid_at desc), '[]'::jsonb)
+from s)
+) into v_out;
+return v_out;
 end;
 $$;
 create or replace function public._require_sales_or_stock() returns void
@@ -713,7 +783,7 @@ begin
 if p_roles is null or cardinality(p_roles) = 0 then
 raise exception 'Pick at least one job for this person.' using errcode = 'P0001';
 end if;
-if not (p_roles <@ array['owner', 'stock', 'sales']::text[]) then
+if not (p_roles <@ array['owner', 'stock', 'sales', 'till']::text[]) then
 raise exception 'Unknown job.' using errcode = 'P0001';
 end if;
 return array(select distinct unnest(p_roles) order by 1);
@@ -1011,12 +1081,14 @@ drop policy if exists "staff manage orders" on public.orders;
 create policy "staff manage orders" on public.orders for all to authenticated
 using (public.has_role('sales')) with check (public.has_role('sales'));
 drop policy if exists "staff see orders" on public.orders;
-create policy "staff see orders" on public.orders for select to authenticated using (public.is_staff());
+create policy "staff see orders" on public.orders for select to authenticated
+using (public.has_role('sales') or public.has_role('stock') or (channel = 'shop' and public.has_role('till')));
 drop policy if exists "staff manage order items" on public.order_items;
 create policy "staff manage order items" on public.order_items for all to authenticated
 using (public.has_role('sales')) with check (public.has_role('sales'));
 drop policy if exists "staff see order items" on public.order_items;
-create policy "staff see order items" on public.order_items for select to authenticated using (public.is_staff());
+create policy "staff see order items" on public.order_items for select to authenticated
+using (exists (select 1 from public.orders o where o.id = order_id));
 revoke insert, update, delete, truncate on all tables in schema public from anon;
 revoke execute on function public._reserve_order(uuid) from public, anon, authenticated;
 revoke execute on function public._restock_order(uuid) from public, anon, authenticated;
@@ -1037,7 +1109,11 @@ grant execute on function public.has_role(text) to authenticated;
 grant execute on function public.my_staff() to authenticated;
 revoke execute on function public.approve_toys(uuid[]) from public, anon;
 revoke execute on function public.set_order_status(uuid, text) from public, anon;
-revoke execute on function public.shop_sale(jsonb, text, text) from public, anon;
+revoke execute on function public.shop_sale(jsonb, text, text, text, int) from public, anon;
+grant execute on function public.shop_sale(jsonb, text, text, text, int) to authenticated;
+revoke execute on function public._require_till() from public, anon;
+revoke execute on function public.till_day(date) from public, anon;
+grant execute on function public.till_day(date) to authenticated;
 revoke execute on function public._require_sales_or_stock() from public, anon;
 revoke execute on function public.toy_sold_out(uuid) from public, anon;
 revoke execute on function public.toy_relist(uuid, int, int) from public, anon;

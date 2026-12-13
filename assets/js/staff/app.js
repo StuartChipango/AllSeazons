@@ -3,13 +3,21 @@ import { $, $$, toast, closePanel, keepFiles } from './ui.js';
 import { startWorker, playChaChing } from './alerts.js';
 
 // Shared lookups every page uses, loaded once after sign-in.
-export const ROLE_LABELS = { owner: 'Owner', stock: 'Stock', sales: 'Sales' };
+export const ROLE_LABELS = { owner: 'Owner', stock: 'Stock', sales: 'Sales', till: 'Till' };
 
 // True when the signed-in person may do this job (owners may do everything).
+// Several jobs ("sales till" or an array) means any one of them.
 export function can(role) {
   const roles = shared.me?.roles || [];
-  return roles.includes('owner') || roles.includes(role);
+  const want = Array.isArray(role) ? role : String(role).split(' ');
+  return roles.includes('owner') || want.some((r) => roles.includes(r));
 }
+
+// Till staff who do nothing else start on the till.
+export const tillOnly = () => {
+  const roles = shared.me?.roles || [];
+  return roles.length > 0 && roles.every((r) => r === 'till');
+};
 
 export const shared = {
   me: null,
@@ -46,20 +54,24 @@ const pages = {
   studio: () => import('./studio.js'),
   books: () => import('./books.js'),
   receipt: () => import('./receipt.js'),
+  till: () => import('./till.js'),
 };
 
 // Which job each page needs (null = everyone).
-const NEEDS = { home: null, upload: 'stock', review: 'stock', stock: 'stock', boxes: 'stock', orders: 'sales', sale: 'sales', settings: null, traffic: 'owner', studio: null, books: 'owner', receipt: null };
+const NEEDS = { home: null, upload: 'stock', review: 'stock', stock: 'stock', boxes: 'stock', orders: 'sales', sale: 'sales', settings: null, traffic: 'owner', studio: null, books: 'owner', receipt: null, till: 'sales till' };
 const allowed = (name) => !NEEDS[name] || can(NEEDS[name]);
 
 let current = null;
 
 async function route() {
   let name = (location.hash.slice(1).split('?')[0]) || 'home';
+  // A shop sale now happens on the till (WhatsApp orders stay on #sale?wa).
+  if (name === 'sale' && !location.hash.includes('?wa')) name = 'till';
   if (!pages[name] || !allowed(name)) name = 'home';
+  if (name === 'home' && tillOnly()) name = 'till';
   const loader = pages[name];
   // Snap, Review and Boxes sit under Stock on the phone's bottom tabs.
-  const parent = { upload: 'stock', review: 'stock', boxes: 'stock', sale: 'orders' }[name];
+  const parent = { upload: 'stock', review: 'stock', boxes: 'stock', sale: 'orders', till: tillOnly() ? 'home' : 'orders' }[name];
   $$('#nav a').forEach((a) => {
     if (a.dataset.nav === name || a.dataset.nav === parent) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');

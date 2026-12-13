@@ -174,7 +174,7 @@ function render() {
   root.innerHTML = `
     <div class="page-head">
       <h1>Inbox</h1>
-      ${can('sales') ? '<a class="btn small ghost" href="#sale">Shop sale</a><a class="btn small ghost" href="#sale?wa">WhatsApp order</a>' : ''}
+      ${can('sales') ? '<a class="btn small ghost" href="#till">Till</a><a class="btn small ghost" href="#sale?wa">WhatsApp order</a>' : ''}
       ${picked.size ? `<a class="btn" href="sticker.html?ids=${stickerIds}" target="_blank" rel="noopener">Print ${picked.size} sticker${picked.size > 1 ? 's' : ''}</a>` : ''}
     </div>
     <div class="view-switch" role="tablist">

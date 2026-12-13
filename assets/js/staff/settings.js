@@ -44,6 +44,7 @@ const ROLE_HELP = {
   owner: 'Everything, including settings, prices, staff and refunds',
   stock: 'Photos, review, stock and boxes',
   sales: 'Orders, shop sales and receipts',
+  till: 'The shop till only: sells at the set prices and sees their own day',
 };
 const roleBoxes = (roles = [], prefix = '') => Object.entries(ROLE_LABELS).map(([r, label]) => `
   <label class="role-pick"><input type="checkbox" value="${r}" data-role${prefix} ${roles.includes(r) ? 'checked' : ''}>
