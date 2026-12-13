@@ -346,7 +346,7 @@ function saleDone(sale, items, phone) {
   receiptPanel(sale, items, {
     title: `Sold: ${kwacha(sale.total)}`,
     lead: change ? `<p class="till-change big">Give change: <b>${kwacha(change)}</b></p>` : '',
-    phone, done: 'Next customer',
+    phone, done: 'Next customer', send: true,
     onClose: () => { if (root && !NARROW.matches) $('#tq', root)?.focus(); },
   });
 }

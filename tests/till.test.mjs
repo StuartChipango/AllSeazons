@@ -54,10 +54,10 @@ test('the receipt has the toys, total, payment and change, and no tax', () => {
   const sale = { code: 'ORD-1200', paid_at: '2026-12-13T10:05:00Z', total: 280, payment_method: 'cash', cash_given: 300 };
   const text = receiptText(sale, [{ name: 'Tea set', qty: 2, price: 100 }, { name: 'Red Car', qty: 1, price: 80 }]);
   assert.match(text, /ORD-1200/);
-  assert.match(text, /2 x Tea set - K200/);
-  assert.match(text, /Red Car - K80/);
-  assert.match(text, /\*Total: K280\*/);
-  assert.match(text, /Paid with Cash/);
+  assert.match(text, /2 x Tea set · K200/);
+  assert.match(text, /Red Car · K80/);
+  assert.match(text, /\*TOTAL PAID: K280\*/);
+  assert.match(text, /💳 Paid with Cash/);
   assert.match(text, /change K20/);
   assert.doesNotMatch(text, /tax|VAT/i);
   assert.equal(payLabel('mtn'), 'MTN Money');
@@ -94,21 +94,31 @@ test('a discount on the whole sale shows on the receipt', async () => {
   assert.deepEqual(receiptMoney(sale, items).rows, [['Toys', 300], ['Discount', -30]]);
   const text = receiptText(sale, items);
   assert.match(text, /Discount: -K30/);
-  assert.match(text, /\*Total: K270\*/);
+  assert.match(text, /\*TOTAL PAID: K270\*/);
   // A website order: delivery shows, and no payment line when none was recorded.
   const web = receiptMoney({ total: 350, delivery_fee: 50 }, items);
   assert.deepEqual(web.rows, [['Toys', 300], ['Delivery', 50]]);
   assert.equal(web.paid, '');
 });
 
-test('receipt message: short thanks and the review links that are set', async () => {
-  const { receiptCaption, receiptText } = await import('../assets/js/till-lib.js');
-  const sale = { code: 'ORD-1001', total: 100, payment_method: 'cash', cash_given: 100, paid_at: '2026-12-13T10:00:00Z' };
-  assert.equal(receiptCaption(sale, 'All Seazons Play', {}), 'Thank you for shopping at All Seazons Play! Your receipt ORD-1001.');
-  const both = { google_review_url: 'https://g.page/r/x/review', facebook_review_url: 'https://www.facebook.com/x/reviews' };
-  assert.equal(receiptCaption(sale, 'All Seazons Play', both),
-    'Thank you for shopping at All Seazons Play! Your receipt ORD-1001.\nPlease leave us a review:\nGoogle: https://allseazons.shop/g\nFacebook: https://allseazons.shop/f');
-  assert.match(receiptCaption(sale, 'All Seazons Play', { facebook_review_url: both.facebook_review_url }), /review:\nFacebook: https:\/\/allseazons\.shop\/f$/);
-  const text = receiptText(sale, [{ name: 'Ball', price: 100, qty: 1 }], 'All Seazons Play', both);
-  assert.match(text, /Thank you for shopping with us!\n\nPlease leave us a review:\nGoogle: https:\/\/allseazons\.shop\/g/);
+test('the WhatsApp receipt: date only, plain receipt number and toy codes, review links, shop details', async () => {
+  const { receiptText, localPhone } = await import('../assets/js/till-lib.js');
+  const sale = { code: 'ORD-1001', total: 100, payment_method: 'cash', cash_given: 100, paid_at: '2026-12-13T21:30:00Z', customer_name: 'Mary Banda' };
+  const both = { google_review_url: 'https://g.page/r/x/review', facebook_review_url: 'https://www.facebook.com/x/reviews', whatsapp_number: '260762750240' };
+  const text = receiptText(sale, [{ name: 'Ball', toy_code: 'AS-0007', price: 100, qty: 1 }], 'All Seazons Play', both);
+  assert.match(text, /^🎈 \*ALL SEAZONS PLAY\* 🎈\n🧾 \*RECEIPT\*/);
+  assert.match(text, /\nReceipt no: ORD-1001\n/); // plain, so WhatsApp search finds it
+  assert.match(text, /📅 Date: 13 Dec 2026\n/); // 23:30 in Lusaka is still the 13th
+  assert.doesNotMatch(text, /\d{1,2}:\d{2}/); // no time
+  assert.match(text, /👤 Customer: Mary Banda/);
+  assert.match(text, /▪️ Ball \(AS-0007\) · K100/);
+  assert.match(text, /Thank you for shopping with us!_\n\n⭐ Please leave us a review:\nGoogle: https:\/\/allseazons\.shop\/g\nFacebook: https:\/\/allseazons\.shop\/f/);
+  assert.match(text, /📍 19\/23 Lilai Road, Lilai\n📞 0762 750 240\n🌐 allseazons\.shop$/);
+  // A walk-in sale: no customer line; no review links when none are set.
+  const plain = receiptText({ ...sale, customer_name: 'Walk-in customer' }, [{ name: 'Ball', price: 100, qty: 1 }]);
+  assert.doesNotMatch(plain, /Customer|review|📞/);
+  // An unpaid website order says TOTAL, not TOTAL PAID.
+  assert.match(receiptText({ code: 'ORD-2', total: 50 }, [{ name: 'Kite', price: 50, qty: 1 }]), /\*TOTAL: K50\*/);
+  assert.equal(localPhone('260762750240'), '0762 750 240');
+  assert.equal(localPhone('0971234567'), '0971 234 567');
 });
