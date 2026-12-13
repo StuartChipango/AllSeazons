@@ -7,7 +7,7 @@ import { receiptMoney, receiptWhen, receiptText, receiptCaption } from '../till-
 import { shared } from './app.js';
 import { $, openPanel, toast } from './ui.js';
 
-const LOGO = new URL('../../img/logo.svg', import.meta.url).href;
+const LOGO = new URL('../../img/logo.png', import.meta.url).href;
 export const shopName = () => shared.settings?.shop_name || 'All Seazons Play';
 const caption = (sale) => receiptCaption(sale, shopName(), shared.settings || {});
 const named = (sale) => (sale.customer_name && sale.customer_name !== 'Walk-in customer' ? sale.customer_name : '');

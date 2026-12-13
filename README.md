@@ -47,3 +47,7 @@ node --test tests/lib.test.mjs                 # helpers
 PGURL=... node --test tests/db.test.mjs        # stock rules and security
 PGURL=... PGRST_BIN=... node --test tests/e2e.test.mjs   # full flow in Chromium (needs Playwright)
 ```
+
+## Brand logo
+
+`assets/img/logo.png` is the official All Seazons logo, exactly as the owner supplied it. Use this file wherever the logo appears and never change it (no recolouring, cropping, redrawing or re-tracing). The app icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `icon.svg`) are this same logo, only scaled, on the blue and pink background.

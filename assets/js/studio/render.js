@@ -94,7 +94,7 @@ export function loadStudioAssets() {
       loadFrameFonts().then((f) => { fonts = { script: f.bold, thin: f.thin }; }),
       document.fonts.load('700 40px Fredoka').catch(() => {}),
       document.fonts.load('500 40px Fredoka').catch(() => {}),
-      loadImage(img('logo.svg')),
+      loadImage(img('logo.png')),
       ...Object.keys(MASCOTS).map((m) => loadImage(img(`mascots/${m}-big.png`))),
     ]).then(([, , , logo, ...ms]) => {
       const out = new Map([['logo', logo]]);

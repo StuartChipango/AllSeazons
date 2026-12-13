@@ -74,7 +74,7 @@ function loadLogo() {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
-      img.src = new URL('../img/logo.svg', import.meta.url).href;
+      img.src = new URL('../img/logo.png', import.meta.url).href;
     });
   }
   return logoImage;
@@ -85,7 +85,7 @@ function loadLogo() {
 export async function drawLogo(ctx, x, y, w, edge = '#7eb2ca', scale = 1) {
   const logo = await loadLogo();
   if (!logo) return;
-  const h = w * (logo.naturalHeight || 389) / (logo.naturalWidth || 740);
+  const h = w * (logo.naturalHeight || 1559) / (logo.naturalWidth || 2963);
   const pad = 6;
   const c = document.createElement('canvas');
   c.width = Math.ceil((w + 2 * pad) * scale);
