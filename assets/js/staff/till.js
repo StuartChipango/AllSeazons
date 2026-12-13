@@ -12,7 +12,10 @@ import { $, $$, openPanel, closePanel, busy, toast } from './ui.js';
 import { searchToys } from '../search.js';
 
 const PAGE = 90;
-const NARROW = window.matchMedia('(max-width: 820px)');
+// Phone layout: small screens, and touch screens up to tablet size (also a
+// phone showing the "desktop site"). A list of toys instead of big tiles,
+// the search stays at the top, and the sale opens from the bar at the bottom.
+const NARROW = window.matchMedia('(max-width: 820px), (pointer: coarse) and (max-width: 1180px)');
 let root = null;
 let toys = [];
 let q = '';
@@ -100,8 +103,21 @@ function tileHtml(t) {
     </div>`;
 }
 
+// One toy as a row (phone layout): small photo, name, price, a big +.
+function rowHtml(t) {
+  const inCart = cart.find((l) => l.toy.id === t.id);
+  return `
+    <button type="button" class="till-row" data-add="${t.id}" aria-pressed="${Boolean(inCart)}">
+      <img src="${esc(thumb(t))}" alt="" loading="lazy" decoding="async" width="56" height="56">
+      <span class="nm">${esc(t.name)}<small>${esc(t.code)}${t.quantity > 1 ? ` · ${t.quantity} left` : ''}${isNewStock(t) ? ' · New stock' : ''}</small></span>
+      <b class="pr">${kwacha(t.sale_price ?? t.price)}</b>
+      <span class="add" aria-hidden="true">+</span>
+      ${inCart && inCart.qty > 1 ? `<i class="till-qty">${inCart.qty}</i>` : ''}
+    </button>`;
+}
+
 function gridHtml() {
-  return listNow().slice(0, shown).map(tileHtml).join('') || `<div><p class="lead">No toys match. Check the code on the tag, or search by name.</p>
+  return listNow().slice(0, shown).map(NARROW.matches ? rowHtml : tileHtml).join('') || `<div><p class="lead">No toys match. Check the code on the tag, or search by name.</p>
     <button type="button" class="btn ghost" data-new-toy="${esc(q && !/^(as-?)?\d+$/i.test(q.replace(/\s+/g, '')) ? q : '')}">+ Add it as a new toy</button></div>`;
 }
 
@@ -219,7 +235,7 @@ function changeLine(total) {
 }
 
 function barHtml() {
-  return cart.length ? `<span>${cartCount(cart)} toy${cartCount(cart) === 1 ? '' : 's'} · ${kwacha(sums().total)}</span>
+  return cart.length ? `<button type="button" class="linkish" id="tillOpen">${cartCount(cart)} toy${cartCount(cart) === 1 ? '' : 's'} · ${kwacha(sums().total)}</button>
     <button class="btn small" id="tillPay" type="button">Take payment</button>` : '';
 }
 
@@ -235,6 +251,7 @@ function changed() {
   const bar = $('#tillBar', root);
   bar.innerHTML = barHtml();
   bar.hidden = !cart.length || !NARROW.matches;
+  $('.till', root)?.classList.toggle('has-sale', Boolean(cart.length));
   $$('[data-add]', root).forEach((b) => {
     const l = cart.find((x) => x.toy.id === b.dataset.add);
     b.setAttribute('aria-pressed', String(Boolean(l)));
@@ -340,7 +357,7 @@ function render() {
   shown = PAGE;
   root.innerHTML = `
     <div class="page-head"><h1>Till</h1><a class="btn ghost small" href="#till?today" style="margin-left:auto">Today's sales</a></div>
-    <div class="till">
+    <div class="till ${NARROW.matches ? 'is-phone' : ''}">
       <section class="till-pick">
         <form class="toolbar sale-search" id="tillFind" autocomplete="off">
           <input type="search" id="tq" placeholder="Scan or type the tag code, or a name" value="${esc(q)}" autocapitalize="off" spellcheck="false" enterkeyhint="go">
@@ -349,7 +366,7 @@ function render() {
         </form>
         <div class="chip-row" id="tillChips" role="group" aria-label="Toy type">${chipsHtml()}</div>
         <p class="pick-count" id="tillCount"></p>
-        <div class="pick-grid" id="tillGrid"></div>
+        <div class="${NARROW.matches ? 'till-list' : 'pick-grid'}" id="tillGrid"></div>
         <div id="tillEnd"></div>
         <div style="height:90px"></div>
       </section>
@@ -359,7 +376,8 @@ function render() {
   refreshGrid({ chips: false });
   changed();
   wireCart($('#tillCart', root));
-  NARROW.onchange = () => changed();
+  // Turned the phone, or moved the window to another screen: switch layout.
+  NARROW.onchange = () => render();
 
   const input = $('#tq', root);
   // A scanner types the code and presses Enter: add that toy straight away.
@@ -394,7 +412,7 @@ function render() {
     if (n) return newToyPanel(n.dataset.newToy);
     const a = e.target.closest('[data-add]');
     if (a) return add(toys.find((t) => t.id === a.dataset.add));
-    if (e.target.closest('#tillPay')) {
+    if (e.target.closest('#tillPay, #tillOpen')) {
       const body = openPanel('<div class="till-cart-panel"></div>');
       const panel = $('.till-cart-panel', body);
       panel.innerHTML = cartHtml();
