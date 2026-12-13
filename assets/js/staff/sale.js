@@ -158,7 +158,7 @@ function render() {
     <div class="page-head"><a class="back" href="#orders" aria-label="Back">‹</a>
       <h1>${mode === 'wa' ? 'WhatsApp order' : 'Shop sale'}</h1></div>
     <p class="lead">${mode === 'wa' ? 'Tap the toys the customer asked for. They are held for them until they pay.' : 'Tap the toys the customer is buying. Search by name or the code on the tag.'}</p>
-    <div class="toolbar sale-search"><input type="search" id="pq" placeholder="Search name or code" value="${esc(q)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <form class="toolbar sale-search" id="pqForm" role="search"><input type="search" id="pq" placeholder="Search name or code" value="${esc(q)}" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="btn small search-go" type="submit">Search</button></form>
     <div class="chip-row" id="saleChips" role="group" aria-label="Toy type">${chipsHtml()}</div>
     <p class="pick-count" id="pickCount">${countHtml()}</p>
     <div class="pick-grid" id="pickGrid">${gridHtml()}</div>
@@ -166,7 +166,8 @@ function render() {
     <div class="sale-bar" id="saleBar" ${picked.size ? '' : 'hidden'}>${barHtml()}</div>
     <div style="height:90px"></div>`;
   // Search runs on Search / Enter or when the box is left, never while typing.
-  wireSearchBox($('#pq', root), (text) => { q = text; refresh(); });
+  wireSearchBox($('#pq', root), (text) => { q = text; refresh(); }, { button: $('#pqForm button', root) });
+  $('#pqForm', root).onsubmit = (e) => e.preventDefault();
   root.onclick = (e) => {
     const c = e.target.closest('[data-cat]');
     if (c) {

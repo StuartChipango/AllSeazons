@@ -79,7 +79,9 @@ async function route() {
     else a.removeAttribute('aria-current');
   });
   const main = $('#main');
-  current?.leave?.();
+  // A page that fails to tidy up must never stop the next page opening.
+  try { current?.leave?.(); } catch (e) { console.error(e); }
+  current = null;
   closePanel();
   main.innerHTML = '<p class="lead">Loading…</p>';
   try {
@@ -208,7 +210,10 @@ window.addEventListener('unhandledrejection', (e) => toast(friendlyError(e.reaso
 if (!configured) {
   showLogin('The app is not connected to Supabase yet. Fill in assets/js/config.js (see SETUP.md).');
 } else {
-  const { data } = await supabase.auth.getSession();
-  if (data.session) showApp();
-  else showLogin();
+  // No top-level await here: iPhones mishandle pages that load while this
+  // file is still waiting.
+  supabase.auth.getSession().then(({ data }) => {
+    if (data.session) showApp();
+    else showLogin();
+  }, () => showLogin('No connection. Check your internet and try again.'));
 }

@@ -29,10 +29,13 @@ async function toyImage(toy) {
 }
 
 export async function show(main) {
-  editor = await import('../studio/editor.js');
+  let mod = await import('../studio/editor.js');
+  // If the phone handed back an old or wrong copy, fetch a fresh one.
+  if (typeof mod.mount !== 'function') mod = await import(`../studio/editor.js?fresh=${Date.now()}`);
+  editor = mod;
   await editor.mount(main, { loadToys, toyImage, settings: shared.settings || {} });
 }
 
 export function leave() {
-  editor?.unmount();
+  if (typeof editor?.unmount === 'function') editor.unmount();
 }

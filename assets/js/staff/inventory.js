@@ -74,6 +74,7 @@ function render() {
     <nav class="stories" aria-label="Stock jobs" id="invStories"></nav>
     <div class="toolbar">
       <input type="search" id="q" placeholder="Search toys: teddy, car, AS-0012…" value="${esc(filter.q)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn small search-go" type="button" id="qGo">Search</button>
       <select id="fStatus">
         <option value="instock" ${filter.status === 'instock' ? 'selected' : ''}>In shop and on hold</option>
         <option value="" ${filter.status === '' ? 'selected' : ''}>Everything</option>
@@ -130,7 +131,7 @@ function render() {
 
 function wireTop() {
   // Search runs on Search / Enter or when the box is left, never while typing.
-  wireSearchBox($('#q', root), (text) => { filter.q = text; render(); });
+  wireSearchBox($('#q', root), (text) => { filter.q = text; render(); }, { button: $('#qGo', root) });
   for (const [id, key] of [['#fStatus', 'status'], ['#fAudience', 'audience'], ['#fCondition', 'condition'], ['#fCategory', 'category'], ['#fBox', 'box']]) {
     $(id, root).onchange = (e) => { filter[key] = e.target.value; render(); };
   }

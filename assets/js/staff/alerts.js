@@ -7,7 +7,9 @@
 import { esc } from '../lib.js';
 import { supabase, friendlyError } from '../db.js';
 import { $, $$, toast, busy } from './ui.js';
-import { shared, can } from './app.js';
+// No import of app.js here: app.js imports this file, and a loop between
+// the two broke other pages on iPhones ("editor.mount is not a function").
+// The Me page hands in what is needed instead.
 
 export const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
@@ -147,8 +149,8 @@ function switchesHtml(on) {
     </div>`;
 }
 
-function limitsHtml(s) {
-  if (!can('owner') || s?.low_stock_at === undefined) return '';
+function limitsHtml(s, isOwner) {
+  if (!isOwner || s?.low_stock_at === undefined) return '';
   return `
     <form id="alertLimits" class="row-actions" style="justify-content:flex-start;margin-top:10px;align-items:flex-end">
       <label class="sub" style="margin:0">Low stock at<br><input type="number" name="low" min="0" max="50" value="${Number(s.low_stock_at)}" style="width:80px"> left</label>
@@ -168,7 +170,8 @@ export function alertsHtml() {
     </section>`;
 }
 
-export async function wireAlerts(root) {
+export async function wireAlerts(root, app) {
+  const { shared, can } = app;
   const body = $('#alertsBody', root);
   if (!body) return;
   const st = await status();
@@ -189,13 +192,13 @@ export async function wireAlerts(root) {
       ${st === 'on' ? '<button class="btn small ghost" type="button" data-alert="off">Turn off</button>' : ''}
     </div>
     ${kinds ? switchesHtml(kinds) : st === 'on' ? '<p class="sub" style="margin:8px 0 0">More alerts (till sales, low stock, orders not collected...) appear here once the owner runs the latest <b>sale-alerts.sql</b>.</p>' : ''}
-    ${limitsHtml(shared.settings)}
+    ${limitsHtml(shared.settings, can('owner'))}
     ${st === 'on' ? '<p class="sub" style="margin:8px 0 0">When the app is closed the phone plays its normal notification sound. To make that a cha-ching too, see "Change the alert sound" in SETUP.md.</p>' : ''}`;
   const box = $('#alertKinds', body);
   if (box) box.onchange = async () => {
     const want = $$('input:checked', box).map((i) => i.value);
     const { error } = await supabase.rpc('push_set_alerts', { p_endpoint: endpoint, p_alerts: want });
-    if (error) { toast(friendlyError(error), true); return wireAlerts(root); }
+    if (error) { toast(friendlyError(error), true); return wireAlerts(root, app); }
     toast(want.length ? 'Saved for this phone' : 'Nothing will ring on this phone');
   };
   const limits = $('#alertLimits', body);
@@ -224,6 +227,6 @@ export async function wireAlerts(root) {
       toast(friendlyError(err), true);
     }
     busy(b, false);
-    if (what !== 'test') wireAlerts(root);
+    if (what !== 'test') wireAlerts(root, app);
   };
 }

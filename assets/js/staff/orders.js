@@ -184,7 +184,7 @@ function render() {
       <button role="tab" data-view="inbox" aria-selected="${view === 'inbox'}">To do</button>
       <button role="tab" data-view="history" aria-selected="${view === 'history'}">Order history</button>
     </div>
-    <div class="toolbar"><input type="search" id="oq" placeholder="Search order, name, phone or town" value="${esc(q)}"></div>
+    <form class="toolbar" id="oqForm" role="search"><input type="search" id="oq" placeholder="Search order, name, phone or town" value="${esc(q)}"><button class="btn small search-go" type="submit">Search</button></form>
     <div class="stack">${GROUPS[view].map((key) => {
       const label = SECTION_LABEL[key] || TABS.find((x) => x.key === key).label;
       const open = tab === key;
@@ -208,7 +208,8 @@ function wire() {
     load();
   });
   // Search runs on Search / Enter or when the box is left, never while typing.
-  wireSearchBox($('#oq', root), (text) => { q = text; load(); });
+  wireSearchBox($('#oq', root), (text) => { q = text; load(); }, { button: $('#oqForm button', root) });
+  $('#oqForm', root).onsubmit = (e) => e.preventDefault();
   $$('[data-pick]', root).forEach((c) => c.onchange = () => {
     if (c.checked) picked.add(c.dataset.pick); else picked.delete(c.dataset.pick);
     render();

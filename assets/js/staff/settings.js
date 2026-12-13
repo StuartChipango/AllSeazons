@@ -66,7 +66,7 @@ function accountHtml() {
 }
 
 function wireAccount() {
-  wireAlerts(root);
+  wireAlerts(root, { shared, can });
   $('#signOutHere', root).onclick = () => document.getElementById('signOut').click();
   $('#myPassword', root).onsubmit = async (e) => {
     e.preventDefault();
