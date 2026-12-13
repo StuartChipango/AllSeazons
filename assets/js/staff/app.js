@@ -59,7 +59,9 @@ const pages = {
 
 // Which job each page needs (null = everyone).
 const NEEDS = { home: null, upload: 'stock', review: 'stock', stock: 'stock', boxes: 'stock', orders: 'sales', sale: 'sales', settings: null, traffic: 'owner', studio: null, books: 'owner', receipt: null, till: 'sales till' };
-const allowed = (name) => !NEEDS[name] || can(NEEDS[name]);
+// A till-only login sees just the till (Home opens it) and Me, nothing else of the shop.
+const TILL_ONLY_PAGES = new Set(['home', 'till', 'settings']);
+const allowed = (name) => (tillOnly() ? TILL_ONLY_PAGES.has(name) : !NEEDS[name] || can(NEEDS[name]));
 
 let current = null;
 
@@ -122,6 +124,7 @@ async function showApp() {
   try { if (localStorage.getItem('as_staff_device') === null) localStorage.setItem('as_staff_device', 'true'); } catch { /* private mode */ }
   $$('#nav a').forEach((a) => { a.hidden = !allowed(a.dataset.nav); });
   $$('#plusSheet [data-need]').forEach((o) => { o.hidden = !can(o.dataset.need); });
+  $('#plusBtn').hidden = tillOnly();
   const who = $('#whoAmI');
   if (who) who.textContent = `${me.name || me.login || me.email} · ${shared.me.roles.map((r) => ROLE_LABELS[r]).join(', ')}`;
   await shared.refresh();
