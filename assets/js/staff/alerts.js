@@ -6,7 +6,8 @@
 // database. The sale-alert edge function does the sending.
 import { esc } from '../lib.js';
 import { supabase, friendlyError } from '../db.js';
-import { $, toast, busy } from './ui.js';
+import { $, $$, toast, busy } from './ui.js';
+import { shared, can } from './app.js';
 
 export const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
@@ -112,12 +113,57 @@ export async function sendTest() {
   if (!data?.sent) throw new Error('The test did not reach this phone. Turn alerts off and on again.');
 }
 
+// The alerts each phone can switch on or off (push_subscriptions.alerts).
+export const ALERT_KINDS = [
+  ['order', 'New website order', 'Cha-ching when a customer orders on the website.'],
+  ['sale', 'Every till sale', 'Each sale at the shop till.'],
+  ['low_stock', 'Low stock', 'A toy you had several of is down to its last one, or sold out.'],
+  ['waiting', 'Order about to lose its hold', 'A website order nobody confirmed, 30 minutes before its toys go back on sale.'],
+  ['collect', 'Orders not collected', 'Once a day from 10:00: pickup orders still not collected after a few days.'],
+  ['reminders', 'Morning to-do', 'At 08:00: toys to review, toys with no photo, orders to confirm.'],
+  ['summary', 'Day summary', 'At 18:00: what the shop sold today.'],
+];
+
+async function myEndpoint() {
+  const r = await ready();
+  return (await r.pushManager.getSubscription())?.endpoint || null;
+}
+
+// This phone's switches, or null if the database has no switches yet.
+async function loadSwitches(endpoint) {
+  const { data, error } = await supabase.from('push_subscriptions').select('alerts').eq('endpoint', endpoint).maybeSingle();
+  if (error) return null;
+  return data?.alerts || ['order'];
+}
+
+function switchesHtml(on) {
+  const me = new Set(on);
+  return `
+    <h3 style="margin:14px 0 6px">What rings on this phone</h3>
+    <div class="role-list" id="alertKinds">
+      ${ALERT_KINDS.map(([k, label, help]) => `
+        <label class="role-pick"><input type="checkbox" value="${k}" ${me.has(k) ? 'checked' : ''}>
+          <span><b>${esc(label)}</b><small>${esc(help)}</small></span></label>`).join('')}
+    </div>`;
+}
+
+function limitsHtml(s) {
+  if (!can('owner') || s?.low_stock_at === undefined) return '';
+  return `
+    <form id="alertLimits" class="row-actions" style="justify-content:flex-start;margin-top:10px;align-items:flex-end">
+      <label class="sub" style="margin:0">Low stock at<br><input type="number" name="low" min="0" max="50" value="${Number(s.low_stock_at)}" style="width:80px"> left</label>
+      <label class="sub" style="margin:0">Not collected after<br><input type="number" name="days" min="1" max="60" value="${Number(s.collect_days)}" style="width:80px"> days</label>
+      <button class="btn small ghost" type="submit">Save</button>
+      <p class="sub" style="margin:4px 0 0;flex-basis:100%">These two are for the whole shop, every phone.</p>
+    </form>`;
+}
+
 // ---- The "Sale alerts" card on the Me page ----
 export function alertsHtml() {
   return `
     <section class="settings-section card-box" id="saleAlerts">
-      <h2>Sale alerts</h2>
-      <p class="sub">Cha-ching! This phone rings with every new website order, even when the app is closed.</p>
+      <h2>Alerts</h2>
+      <p class="sub">Cha-ching! This phone rings with new website orders, even when the app is closed. Pick what else should ring below.</p>
       <div id="alertsBody"><p class="sub">Checking…</p></div>
     </section>`;
 }
@@ -130,8 +176,10 @@ export async function wireAlerts(root) {
     unsupported: 'This browser cannot get alerts. On Android, open the staff app in Chrome and install it (menu ⋮ then "Add to Home screen").',
     blocked: 'Notifications are blocked for this app. Open phone Settings, then Apps, then Chrome (or AS Staff), then Notifications, and allow them. Then come back here.',
     off: 'Alerts are off on this phone.',
-    on: '<b>On.</b> This phone will ring for every new website order.',
+    on: '<b>On.</b> This phone gets the alerts ticked below.',
   }[st];
+  const endpoint = st === 'on' ? await myEndpoint().catch(() => null) : null;
+  const kinds = endpoint ? await loadSwitches(endpoint) : null;
   body.innerHTML = `
     <p class="lead" style="margin:0 0 10px">${st === 'on' ? msg : esc(msg)}</p>
     <div class="row-actions" style="justify-content:flex-start">
@@ -140,7 +188,28 @@ export async function wireAlerts(root) {
       ${st !== 'unsupported' ? '<button class="btn small ghost" type="button" data-alert="sound">Play the cha-ching</button>' : ''}
       ${st === 'on' ? '<button class="btn small ghost" type="button" data-alert="off">Turn off</button>' : ''}
     </div>
+    ${kinds ? switchesHtml(kinds) : st === 'on' ? '<p class="sub" style="margin:8px 0 0">More alerts (till sales, low stock, orders not collected...) appear here once the owner runs the latest <b>sale-alerts.sql</b>.</p>' : ''}
+    ${limitsHtml(shared.settings)}
     ${st === 'on' ? '<p class="sub" style="margin:8px 0 0">When the app is closed the phone plays its normal notification sound. To make that a cha-ching too, see "Change the alert sound" in SETUP.md.</p>' : ''}`;
+  const box = $('#alertKinds', body);
+  if (box) box.onchange = async () => {
+    const want = $$('input:checked', box).map((i) => i.value);
+    const { error } = await supabase.rpc('push_set_alerts', { p_endpoint: endpoint, p_alerts: want });
+    if (error) { toast(friendlyError(error), true); return wireAlerts(root); }
+    toast(want.length ? 'Saved for this phone' : 'Nothing will ring on this phone');
+  };
+  const limits = $('#alertLimits', body);
+  if (limits) limits.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = limits.querySelector('button');
+    busy(btn, true);
+    const { error } = await supabase.from('settings')
+      .update({ low_stock_at: Number(limits.low.value), collect_days: Number(limits.days.value) }).eq('id', 1);
+    busy(btn, false);
+    if (error) return toast(friendlyError(error), true);
+    await shared.refresh();
+    toast('Saved for the whole shop');
+  };
   body.onclick = async (e) => {
     const b = e.target.closest('[data-alert]');
     if (!b) return;
@@ -148,8 +217,8 @@ export async function wireAlerts(root) {
     if (what === 'sound') return playChaChing();
     busy(b, true);
     try {
-      if (what === 'on') { await turnOn(); playChaChing(); toast('Sale alerts are on'); }
-      if (what === 'off') { await turnOff(); toast('Sale alerts are off on this phone'); }
+      if (what === 'on') { await turnOn(); playChaChing(); toast('Alerts are on'); }
+      if (what === 'off') { await turnOff(); toast('Alerts are off on this phone'); }
       if (what === 'test') { await sendTest(); toast('Test sent. Look at the top of the screen.'); }
     } catch (err) {
       toast(friendlyError(err), true);

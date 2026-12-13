@@ -87,7 +87,21 @@ Every time a customer orders on the website, the staff phone shows **Cha-ching! 
 **On each staff phone (Android, Chrome):**
 
 3. Install the staff app if you have not: open `https://allseazons.shop/staff/` in Chrome → menu ⋮ → **Add to Home screen** (or **Install app**).
-4. Open the app → **Me** → **Sale alerts** → **Turn on sale alerts** → **Allow**. Then **Send a test**: a "Cha-ching! This is a test" notification should appear.
+4. Open the app → **Me** → **Alerts** → **Turn on sale alerts** → **Allow**. Then **Send a test**: a "Cha-ching! This is a test" notification should appear.
+
+**Choose what rings (each phone on its own).** Under **Me → Alerts → What rings on this phone**, tick or untick:
+
+- **New website order** (on to start with).
+- **Every till sale.**
+- **Low stock:** a toy you had several of is down to its last one, or sold out. One-off toys do not ring.
+- **Order about to lose its hold:** a website order nobody confirmed, 30 minutes before its toys go back on sale.
+- **Orders not collected:** once a day from 10:00, pickup orders (confirmed or paid) still waiting after a few days.
+- **Morning to-do:** at 08:00, toys to review, toys with no photo and orders to confirm.
+- **Day summary:** at 18:00, what the shop sold today.
+
+The owner also sets two numbers there for the whole shop: **Low stock at** (1 left to start with) and **Not collected after** (3 days to start with).
+
+The timed alerts need the **pg_cron** extension. Running `sale-alerts.sql` turns it on; if Supabase says it could not, open **Database → Extensions**, switch on **pg_cron**, and run `sale-alerts.sql` again. After a change to `sale-alerts.sql` or `index.ts`, run the file again and redeploy `sale-alert` the same way as step 2.
 
 **Change the alert sound (optional).** With the app open you hear the cha-ching. With it closed, Android plays the phone's normal notification sound. To make that a cha-ching too: download `https://allseazons.shop/assets/sounds/cha-ching.wav` on the phone, then long-press a sale alert → **Settings** (or phone Settings → Apps → AS Staff / Chrome → Notifications) → the alert's category → **Sound** → pick the downloaded file. Some phones only list sounds in the Ringtones or Notifications folder; move it there with the Files app if needed.
 
