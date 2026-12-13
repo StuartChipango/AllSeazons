@@ -88,6 +88,7 @@ alter table public.settings add column if not exists hero_title text;
 -- Review pages for the short links on every receipt (allseazons.shop/g and /f).
 alter table public.settings add column if not exists google_review_url text check (google_review_url ~ '^https://');
 alter table public.settings add column if not exists facebook_review_url text check (facebook_review_url ~ '^https://');
+update public.settings set facebook_review_url = 'https://www.facebook.com/allseazons.play.store/reviews' where id = 1 and facebook_review_url is null;
 
 create table if not exists public.price_tiers (
   price int primary key check (price > 0)
