@@ -620,3 +620,10 @@ test('the till: a discount on the whole sale counts in the total, the Books and 
   await assert.rejects(call(cashier, `select shop_sale($1, null, null, 'cash', 30, 10)`, [JSON.stringify([{ toy_id: c.id }])]), /less than the total/);
   assert.equal((await toy(c.id)).status, 'available');
 });
+
+test('settings: review links must be https', async () => {
+  await call(staff, `update settings set google_review_url = 'https://g.page/r/abc/review', facebook_review_url = 'https://www.facebook.com/allseazons/reviews' where id = 1`);
+  await assert.rejects(call(staff, `update settings set google_review_url = 'javascript:alert(1)' where id = 1`), /check/);
+  const s = await call(anon, `select google_review_url, facebook_review_url from settings where id = 1`);
+  assert.equal(s.facebook_review_url, 'https://www.facebook.com/allseazons/reviews');
+});

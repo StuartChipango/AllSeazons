@@ -100,3 +100,15 @@ test('a discount on the whole sale shows on the receipt', async () => {
   assert.deepEqual(web.rows, [['Toys', 300], ['Delivery', 50]]);
   assert.equal(web.paid, '');
 });
+
+test('receipt message: short thanks and the review links that are set', async () => {
+  const { receiptCaption, receiptText } = await import('../assets/js/till-lib.js');
+  const sale = { code: 'ORD-1001', total: 100, payment_method: 'cash', cash_given: 100, paid_at: '2026-12-13T10:00:00Z' };
+  assert.equal(receiptCaption(sale, 'All Seazons Play', {}), 'Thank you for shopping at All Seazons Play! Your receipt ORD-1001.');
+  const both = { google_review_url: 'https://g.page/r/x/review', facebook_review_url: 'https://www.facebook.com/x/reviews' };
+  assert.equal(receiptCaption(sale, 'All Seazons Play', both),
+    'Thank you for shopping at All Seazons Play! Your receipt ORD-1001.\nPlease leave us a review:\nGoogle: https://allseazons.shop/g\nFacebook: https://allseazons.shop/f');
+  assert.match(receiptCaption(sale, 'All Seazons Play', { facebook_review_url: both.facebook_review_url }), /review:\nFacebook: https:\/\/allseazons\.shop\/f$/);
+  const text = receiptText(sale, [{ name: 'Ball', price: 100, qty: 1 }], 'All Seazons Play', both);
+  assert.match(text, /Thank you for shopping with us!\n\nPlease leave us a review:\nGoogle: https:\/\/allseazons\.shop\/g/);
+});

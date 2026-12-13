@@ -563,3 +563,4 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .till-disc input { width: 96px; }
 .till-sums p { display: flex; justify-content: space-between; margin: 2px 0; color: var(--ink-2); }
 .till-sums p.off { color: #1f7a3a; font-weight: 600; }
+.rc-caption { white-space: pre-line; margin-top: 10px; }

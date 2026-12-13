@@ -3,12 +3,13 @@
 // customer's WhatsApp, sent as a WhatsApp message, or saved as a picture.
 // (receipt.js is something else: staff handing in receipts for the Books.)
 import { esc, kwacha, waLink } from '../lib.js';
-import { receiptMoney, receiptWhen, receiptText } from '../till-lib.js';
+import { receiptMoney, receiptWhen, receiptText, receiptCaption } from '../till-lib.js';
 import { shared } from './app.js';
 import { $, openPanel, toast } from './ui.js';
 
 const LOGO = new URL('../../img/logo.svg', import.meta.url).href;
 export const shopName = () => shared.settings?.shop_name || 'All Seazons Play';
+const caption = (sale) => receiptCaption(sale, shopName(), shared.settings || {});
 const named = (sale) => (sale.customer_name && sale.customer_name !== 'Walk-in customer' ? sale.customer_name : '');
 const signed = (n) => `${n < 0 ? '−' : ''}${kwacha(Math.abs(n))}`;
 
@@ -146,6 +147,7 @@ export function receiptPanel(sale, items, opts = {}) {
       <button type="button" class="btn ghost" id="rcPrint">Print</button>
       <button type="button" class="btn ghost" id="rcSave">Save picture</button>
     </div>
+    <p class="sub rc-caption">Sent with the picture:<br>${esc(caption(sale))}</p>
     <p class="sub" id="rcHint" role="status"></p>
     <button type="button" class="btn go block" style="margin-top:14px" data-close-panel>${esc(opts.done || 'Done')}</button>`);
   const phone = () => $('#rcPhone', body).value.trim();
@@ -157,13 +159,13 @@ export function receiptPanel(sale, items, opts = {}) {
   $('#rcSave', body).onclick = async () => { saveBlob(await picture(), name); toast('Receipt picture saved'); };
   $('#rcText', body).onclick = () => {
     if (!phone()) { $('#rcPhone', body).focus(); return toast('Type their WhatsApp number first', true); }
-    window.open(waLink(phone(), receiptText(sale, items, shopName())), '_blank', 'noopener');
+    window.open(waLink(phone(), receiptText(sale, items, shopName(), shared.settings || {})), '_blank', 'noopener');
   };
   $('#rcPic', body).onclick = async () => {
     const file = new File([await picture()], name, { type: 'image/jpeg' });
     if (navigator.canShare?.({ files: [file] })) {
       // A phone or tablet: the share sheet opens; pick WhatsApp, then the customer.
-      try { await navigator.share({ files: [file], title: `Receipt ${sale.code}` }); } catch (e) { if (e?.name !== 'AbortError') toast('Could not share the picture', true); }
+      try { await navigator.share({ files: [file], title: `Receipt ${sale.code}`, text: caption(sale) }); } catch (e) { if (e?.name !== 'AbortError') toast('Could not share the picture', true); }
       return;
     }
     // A computer: save the picture and open their chat to attach it.
@@ -171,7 +173,7 @@ export function receiptPanel(sale, items, opts = {}) {
     $('#rcHint', body).textContent = phone()
       ? 'The picture is saved. Attach it in the WhatsApp chat that just opened.'
       : 'The picture is saved. Type their number above to open their WhatsApp chat.';
-    if (phone()) window.open(waLink(phone(), `Your receipt ${sale.code} from ${shopName()}`), '_blank', 'noopener');
+    if (phone()) window.open(waLink(phone(), caption(sale)), '_blank', 'noopener');
   };
   if (opts.onClose) body.closest('dialog').addEventListener('close', opts.onClose);
   return body;

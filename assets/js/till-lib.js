@@ -94,7 +94,22 @@ export function receiptMoney(sale, items) {
 export const receiptWhen = (sale) => new Date(sale.paid_at || sale.created_at || Date.now())
   .toLocaleString('en-GB', { timeZone: 'Africa/Lusaka', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-export function receiptText(sale, items, shopName = 'All Seazons Play') {
+// The short links on every receipt: they open the shop's Google and
+// Facebook review pages (set on Settings). Only the ones that are set.
+export const SHOP_SITE = 'allseazons.shop';
+export function reviewLines(settings = {}) {
+  const out = [];
+  if (settings.google_review_url) out.push(`Google: https://${SHOP_SITE}/g`);
+  if (settings.facebook_review_url) out.push(`Facebook: https://${SHOP_SITE}/f`);
+  return out.length ? ['Please leave us a review:', ...out] : [];
+}
+
+// The short message sent with the receipt picture.
+export function receiptCaption(sale, shopName = 'All Seazons Play', settings = {}) {
+  return [`Thank you for shopping at ${shopName}! Your receipt ${sale.code}.`, ...reviewLines(settings)].join('\n');
+}
+
+export function receiptText(sale, items, shopName = 'All Seazons Play', settings = {}) {
   const m = receiptMoney(sale, items);
   const lines = [
     `*${shopName}* receipt ${sale.code}`,
@@ -108,6 +123,8 @@ export function receiptText(sale, items, shopName = 'All Seazons Play') {
   if (m.paid) lines.push(m.paid);
   if (m.change) lines.push(m.change.replace(' · Change', ', change'));
   lines.push('', 'Thank you for shopping with us!');
+  const rv = reviewLines(settings);
+  if (rv.length) lines.push('', ...rv);
   return lines.join('\n');
 }
 

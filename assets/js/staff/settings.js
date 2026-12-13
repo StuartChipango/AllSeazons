@@ -170,6 +170,11 @@ function render(towns, staff, activity) {
         </div>
         ${'hero_title' in s ? `<input type="hidden" name="hero_title" value="${esc(s.hero_title || '')}">` : ''}
         <label class="field"><span>Message strip above the shop (optional)</span><input type="text" name="announcement" value="${esc(s.announcement || '')}" placeholder="New toys every Friday!"></label>
+        ${'google_review_url' in s ? `
+        <div class="form-grid">
+          <label class="field"><span>Google review link</span><input type="url" name="google_review_url" value="${esc(s.google_review_url || '')}" placeholder="https://g.page/r/…/review"><small>Every receipt links to it as allseazons.shop/g</small></label>
+          <label class="field"><span>Facebook review link</span><input type="url" name="facebook_review_url" value="${esc(s.facebook_review_url || '')}" placeholder="https://www.facebook.com/…/reviews"><small>Every receipt links to it as allseazons.shop/f</small></label>
+        </div>` : ''}
         <label class="field"><span>Pickup note (Lusaka)</span><input type="text" name="pickup_note" value="${esc(s.pickup_note)}"></label>
         <label class="field"><span>Yango note</span><input type="text" name="yango_note" value="${esc(s.yango_note)}"></label>
         <label class="field"><span>Courier note (out of town)</span><input type="text" name="courier_note" value="${esc(s.courier_note)}"></label>
@@ -231,10 +236,12 @@ function wire() {
       medium_from: parseInt(f.medium_from, 10), large_from: parseInt(f.large_from, 10),
       weekly_goal: parseInt(f.weekly_goal, 10) || 0, packaging_fee: Math.max(0, parseInt(f.packaging_fee, 10) || 0), announcement: f.announcement.trim() || null,
       ...('hero_title' in f ? { hero_title: f.hero_title.trim() || null } : {}),
+      ...('google_review_url' in f ? { google_review_url: f.google_review_url.trim() || null, facebook_review_url: f.facebook_review_url.trim() || null } : {}),
       pickup_note: f.pickup_note.trim(), yango_note: f.yango_note.trim(), courier_note: f.courier_note.trim(),
       updated_at: new Date().toISOString(),
     };
     if (rec.large_from <= rec.medium_from) return toast('Large parcels must start above medium.', true);
+    if ([rec.google_review_url, rec.facebook_review_url].some((u) => u && !/^https:\/\//.test(u))) return toast('Review links must start with https://', true);
     busy(e.submitter, true);
     const { error } = await supabase.from('settings').update(rec).eq('id', 1);
     busy(e.submitter, false);

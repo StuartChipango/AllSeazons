@@ -54,6 +54,8 @@ updated_at timestamptz not null default now()
 insert into public.settings (id) values (1) on conflict (id) do nothing;
 alter table public.settings add column if not exists packaging_fee int not null default 40 check (packaging_fee >= 0);
 alter table public.settings add column if not exists hero_title text;
+alter table public.settings add column if not exists google_review_url text check (google_review_url ~ '^https://');
+alter table public.settings add column if not exists facebook_review_url text check (facebook_review_url ~ '^https://');
 create table if not exists public.price_tiers (
 price int primary key check (price > 0)
 );
