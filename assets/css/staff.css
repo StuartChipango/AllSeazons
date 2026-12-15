@@ -601,3 +601,17 @@ html.cam-open, html.cam-open body { overflow: hidden; }
   padding: 8px 14px; border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: var(--pop-sm); white-space: nowrap; }
 .upload-pill.bad { background: var(--bad, #c53030); }
 .queue .vid-thumb.num { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 12px; border: 2px solid var(--ink); font-weight: 800; background: var(--cream, #fff8ee); }
+.q-batch { margin: 14px 0; }
+.q-head { font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.q-head span { color: var(--muted); }
+.queue .q-pos { color: var(--muted); font-weight: 700; }
+.queue .nm { overflow-wrap: anywhere; }
+
+/* Possible duplicates at the top of Review. */
+.dups { margin: 10px 0 18px; }
+.dups .dup-pair { background: #fff; border: 2.5px solid var(--ink); border-radius: 18px; padding: 10px; box-shadow: var(--pop-sm); margin: 10px 0; }
+.dups .dup-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.dups .dup-toy { display: grid; gap: 4px; align-content: start; font-size: 14px; }
+.dups .dup-toy img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; border: 2px solid var(--ink); }
+.dups .dup-toy .row-actions { justify-content: flex-start; gap: 6px; }
+.dups .dup-why { font-size: 13px; color: var(--muted); margin: 0 0 8px; }

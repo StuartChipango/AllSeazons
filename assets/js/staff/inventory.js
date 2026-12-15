@@ -34,6 +34,10 @@ async function load() {
   }
   toys = all;
   render();
+  // #stock?toy=<id> (from Review's possible duplicates) opens that toy.
+  const want = new URLSearchParams(location.hash.split('?')[1] || '').get('toy');
+  const t = want && toys.find((x) => x.id === want);
+  if (t) edit(t);
 }
 
 // Typed in at the till: off the website until it has a photo.

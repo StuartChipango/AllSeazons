@@ -117,33 +117,68 @@ function render() {
 function summary() {
   const c = queue.counts();
   const saving = queue.saving();
+  const real = c.total - c.dup;
+  const held = c.dup ? ` ${c.dup} already uploaded, held back.` : '';
   if (saving) return { h: `Saving ${saving.done} of ${saving.total} on this phone`, p: 'Keep the app open a moment. Once saved, nothing is lost even if the app closes.' };
   if (!c.total) return { h: 'Ready when you are', p: 'Tap the orange button. One photo per toy, or a few angles in a row.' };
-  if (c.left) return { h: `${c.done} of ${c.total} uploaded`, p: 'All saved on this phone. Uploading carries on while the app is open, on any page. If you close it, it picks up next time.' };
-  if (c.error) return { h: `${c.done} uploaded, ${c.error} failed`, p: 'The failed photos are still on this phone. Tap Try again.' };
+  if (c.left) return { h: `${c.done} of ${real} uploaded`, p: `Uploading in the order you picked them. All saved on this phone, so if the app closes it carries on next time.${held}` };
+  if (c.error) return { h: `${c.done} uploaded, ${c.error} failed`, p: `The failed photos are still on this phone. Tap Try again.${held}` };
+  if (c.dup) return { h: `${c.done} uploaded, ${c.dup} held back`, p: 'These look already uploaded. Tap Upload anyway if one is really a different toy, or Skip.' };
   return { h: `All ${c.done} uploaded`, p: 'Check them in Review.' };
+}
+
+// Batches newest first; inside a batch, the order the photos were picked.
+function batches() {
+  const groups = new Map();
+  for (const j of queue.list()) {
+    if (!groups.has(j.batch)) groups.set(j.batch, []);
+    groups.get(j.batch).push(j);
+  }
+  return [...groups.values()]
+    .map((list) => list.sort((x, y) => (x.pos || 0) - (y.pos || 0) || x.seq - y.seq))
+    .sort((x, y) => y[0].seq - x[0].seq);
+}
+
+// "Up to photo 34 of 75": the last photo done, so you know where to carry on.
+function lastDone(list) {
+  const done = list.filter((j) => j.state === 'done' || j.state === 'dup');
+  if (!done.length) return '';
+  const last = done.reduce((m, j) => ((j.pos || 0) > (m.pos || 0) ? j : m));
+  const of = last.of || list.length;
+  return `Last one done: photo ${last.pos || list.indexOf(last) + 1} of ${of}, ${last.name}.`;
 }
 
 function rowHtml(j, n) {
   const pic = j.toyThumb ? imageUrl(j.toyThumb) : j.thumb || '';
+  const num = j.pos || n;
   const icon = j.video ? '<span class="vid-thumb" aria-hidden="true">▶</span>'
-    : pic ? `<img src="${esc(pic)}" alt="" loading="lazy">` : `<span class="vid-thumb num" aria-hidden="true">${n}</span>`;
-  const cls = j.state === 'done' ? 'ok' : j.state === 'error' ? 'bad' : '';
+    : pic ? `<img src="${esc(pic)}" alt="" loading="lazy">` : `<span class="vid-thumb num" aria-hidden="true">${num}</span>`;
+  const cls = j.state === 'done' ? 'ok' : j.state === 'error' || j.state === 'dup' ? 'bad' : '';
   const actions = j.state === 'error'
     ? `<button type="button" class="btn soft small" data-retry="${esc(j.id)}">Try again</button> <button type="button" class="btn ghost small" data-remove="${esc(j.id)}" aria-label="Remove ${esc(j.name)}">×</button>`
-    : j.toyCode ? `<span class="pill">${esc(j.toyCode)}</span>` : '';
+    : j.state === 'dup'
+      ? `<button type="button" class="btn soft small" data-anyway="${esc(j.id)}">Upload anyway</button> <button type="button" class="btn ghost small" data-skip="${esc(j.id)}">Skip</button>`
+      : j.toyCode ? `<span class="pill">${esc(j.toyCode)}</span>` : '';
+  const title = j.toyName && j.toyName !== j.name ? `${j.name} → ${j.toyName}` : j.name;
   return `<li data-job="${esc(j.id)}">${icon}
-    <div><div class="nm">${esc(j.toyName || j.name)}</div><div class="st ${cls}">${esc(j.step || '')}</div></div>
+    <div><div class="nm"><span class="q-pos">${num}.</span> ${esc(title)}</div><div class="st ${cls}">${esc(j.step || '')}</div></div>
     <div>${actions}</div></li>`;
 }
 
 function listHtml() {
   const s = summary();
   const c = queue.counts();
-  // Failed first, then the one being worked on, then waiting, then done; newest batch on top.
-  const order = { error: 0, working: 1, waiting: 2, done: 3 };
-  const rows = queue.list().map((j, i) => [j, i + 1]).sort((x, y) => order[x[0].state] - order[y[0].state] || y[0].seq - x[0].seq);
-  const shown = rows.slice(0, 120);
+  let left = 150; // rows drawn at most, so a long list stays quick
+  const parts = batches().map((list, i) => {
+    const shown = list.slice(0, Math.max(0, left));
+    left -= shown.length;
+    const when = new Date(list[0].addedAt || list[0].seq / 1000);
+    const head = `${list.length} photo${list.length === 1 ? '' : 's'} picked ${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    const last = lastDone(list);
+    return `<div class="q-batch"><div class="q-head"><b>${esc(head)}</b>${last ? ` <span>${esc(last)}</span>` : ''}</div>
+      ${shown.length ? `<ul class="queue">${shown.map((j, k) => rowHtml(j, k + 1)).join('')}</ul>` : ''}
+      ${list.length > shown.length ? `<p class="st">and ${list.length - shown.length} more…</p>` : ''}</div>`;
+  });
   return `
     <section class="snap-card" aria-live="polite">
       <h2>${esc(s.h)}</h2>
@@ -152,8 +187,7 @@ function listHtml() {
     </section>
     ${notice ? `<p class="${notice.bad ? 'st bad' : 'st ok'}" role="status">${esc(notice.text)}</p>` : ''}
     ${c.error > 1 ? '<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn soft small" data-retry="">Try all failed again</button></div>' : ''}
-    ${shown.length ? `<ul class="queue">${shown.map(([j, n]) => rowHtml(j, n)).join('')}</ul>` : ''}
-    ${rows.length > shown.length ? `<p class="st">and ${rows.length - shown.length} more…</p>` : ''}
+    ${parts.join('')}
     ${c.done ? '<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn ghost small" id="clearDone">Clear finished from this list</button></div>' : ''}`;
 }
 
@@ -166,6 +200,8 @@ function renderList() {
 
 function wireList() {
   $$('[data-retry]', root).forEach((b) => b.onclick = () => queue.retry(b.dataset.retry || null));
+  $$('[data-anyway]', root).forEach((b) => b.onclick = () => queue.allowDup(b.dataset.anyway));
+  $$('[data-skip]', root).forEach((b) => b.onclick = () => queue.remove(b.dataset.skip));
   $$('[data-remove]', root).forEach((b) => b.onclick = async () => {
     if (await confirmBox("Take this photo off the list? It stays in your phone's gallery.", { ok: 'Remove' })) queue.remove(b.dataset.remove);
   });

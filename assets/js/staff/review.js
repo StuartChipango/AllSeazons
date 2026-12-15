@@ -6,6 +6,7 @@ import { reframe, refit, replacePhoto, deleteToyFiles, relabel, flipToy } from '
 import { autoTopLine } from '../frame.js';
 import { mediaHtml, wireMedia } from './media.js';
 import { openAdjust } from './adjust.js';
+import * as dupes from './dupes.js';
 
 let root = null;
 let toys = [];
@@ -19,6 +20,8 @@ export async function show(main) {
   toys = data.sort((a, b) => halfMade(a) - halfMade(b));
   render();
   redrawChecked();
+  // Possible duplicates among toys that already have a picture fingerprint.
+  dupes.check(false);
 }
 
 // Claude checks toys waiting here and fixes their details straight in the
@@ -53,7 +56,7 @@ function checkNote(t) {
   return `<div class="checked"><b>Checked by Claude.</b> ${was ? `${was}.` : 'Nothing needed changing.'}${c.note ? ` <span class="flag">${esc(c.note)}</span>` : ''}</div>`;
 }
 
-export function leave() { root = null; }
+export function leave() { root = null; dupes.leave(); }
 
 const halfMade = (t) => (t.name === 'New toy' && !t.raw_path && !t.image_path ? 1 : 0);
 
@@ -118,11 +121,20 @@ function render() {
       ${unnamed().length ? `<button class="btn soft small" id="aiAll">Try AI again for ${unnamed().length}</button>` : ''}
       ${toys.length ? `<button class="btn small" id="approveAll">Approve all ${toys.length}</button>` : ''}
     </div>
+    <div id="dupsArea">${dupes.html()}</div>
     ${toys.length ? `<p class="lead">Fix anything that is wrong, then tap <b>To the shop</b>. Swipe sideways for the next toy.</p>
       <div class="review-grid" id="reviewGrid">${toys.map(card).join('')}</div>`
       : `<div class="card-box review-empty"><img class="mascot" src="../assets/img/mascots/winnie.webp" alt="" width="110" height="164" loading="lazy" decoding="async">
           <h2>All done!</h2><p>Nothing waiting for review.</p><a class="btn" href="#upload">Snap new toys</a></div>`}`;
   wire();
+  dupes.wire(root, {
+    deleted: (id) => {
+      if (!toys.some((t) => t.id === id)) return;
+      toys = toys.filter((t) => t.id !== id);
+      render();
+      refreshBadges();
+    },
+  });
 }
 
 function find(id) { return toys.find((t) => t.id === id); }

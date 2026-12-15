@@ -14,12 +14,14 @@ const DB = 'as-uploads';
 const STORE = 'jobs';
 // How alike two photos must be to count as the same toy from another angle.
 const SAME_TOY = 0.9;
-// One photo at a time on a phone, so big camera photos do not run it out of memory.
-const PARALLEL = globalThis.matchMedia?.('(pointer: coarse)').matches ? 1 : 2;
+// One photo at a time, in the order they were picked, so the toys reach
+// Review in the same order as the photos on the phone (and big camera photos
+// never run the phone out of memory).
+const PARALLEL = 1;
 // A step that takes longer than this is given up and tried again. Saving
 // and naming one photo normally takes well under a minute.
 // (Tests make these shorter through globalThis.AS_UPLOAD_TIMES.)
-const T = { photo: 8 * 60 * 1000, video: 15 * 60 * 1000, model: 90 * 1000, wait: [15000, 60000], ...globalThis.AS_UPLOAD_TIMES };
+const T = { photo: 8 * 60 * 1000, video: 15 * 60 * 1000, model: 90 * 1000, wait: [15000, 60000], shop: 5 * 60 * 1000, ...globalThis.AS_UPLOAD_TIMES };
 const PHOTO_LIMIT = T.photo;
 const VIDEO_LIMIT = T.video;
 const MODEL_LIMIT = T.model;
@@ -98,7 +100,7 @@ function load() {
 export function list() { return jobs; }
 export function saving() { return intake; }
 export function counts() {
-  const c = { total: jobs.length, done: 0, waiting: 0, working: 0, error: 0 };
+  const c = { total: jobs.length, done: 0, waiting: 0, working: 0, error: 0, dup: 0 };
   for (const j of jobs) c[j.state] = (c[j.state] || 0) + 1;
   c.left = c.waiting + c.working;
   return c;
@@ -146,6 +148,11 @@ export async function add(files, { options, labels = new Map(), extras = new Map
       prevId,
       options: { ...options, labels: labels.get(key) || null },
       toyId: video ? null : uuid(),
+      // Its place in the order picked, so the list can say "photo 12 of 75".
+      pos: i + 1,
+      of: files.length,
+      size: file.size,
+      lastModified: file.lastModified || null,
       state: 'waiting',
       step: 'Saved on this phone',
       attempts: 0,
@@ -154,6 +161,16 @@ export async function add(files, { options, labels = new Map(), extras = new Map
     try {
       // Read one photo at a time, so 75 big photos never sit in memory together.
       const buf = await file.arrayBuffer();
+      rec.hash = await fingerprint(buf);
+      const twin = sameFileInList(rec);
+      if (twin) {
+        rec.state = 'dup';
+        rec.dupOf = { job: twin.id };
+        const where = twin.pos ? `photo ${twin.pos}` : twin.name;
+        rec.step = twin.state === 'done' && twin.toyCode ? `Already uploaded as ${twin.toyCode} ${twin.toyName || ''}. Not uploaded again.`.replace(' .', '.')
+          : twin.batch === batch ? `Picked twice: same photo as ${where}. Not uploaded again.`
+          : `Already on this list as ${where} of an earlier pick. Not uploaded again.`;
+      }
       rec.blob = new Blob([buf], { type: rec.type });
       rec.cut = extras.get(`${key}-cut.png`) || null;
       rec.plate = extras.get(`${key}-plate.jpg`) || null;
@@ -187,6 +204,17 @@ export async function retry(id) {
   pump();
 }
 
+// A photo held back as already uploaded: upload it anyway.
+export async function allowDup(id) {
+  await load();
+  const j = jobs.find((x) => x.id === id);
+  if (!j || j.state !== 'dup') return;
+  const rec = await getRec(j.id);
+  if (!rec?.blob) return;
+  await save(j, { state: 'waiting', step: 'Uploading anyway', allowDup: true, dupOf: null, attempts: 0, notBefore: 0 });
+  pump();
+}
+
 // Take a photo off the list. A half-made toy it left in Review goes too.
 export async function remove(id) {
   const j = jobs.find((x) => x.id === id);
@@ -210,7 +238,7 @@ export async function clearDone() {
 }
 
 // ---------- The worker ----------
-const settled = (j) => !j || ['done', 'error'].includes(j.state);
+const settled = (j) => !j || ['done', 'error', 'dup'].includes(j.state);
 
 // Only one copy of the app works on the queue (a second tab just watches).
 // 'none': not asked yet, 'asking': waiting for the other copy, 'mine'.
@@ -273,6 +301,12 @@ async function attempt(job) {
     const kept = await getRec(job.id);
     if (kept) await put(light(kept));
   } catch (e) {
+    if (e.dup) {
+      // Held back, not failed: the photo stays on the phone until the owner
+      // chooses "Upload anyway" or "Skip".
+      await save(job, { state: 'dup', step: e.message, dupOf: e.dup, error: null });
+      return;
+    }
     console.error('upload', job.name, e);
     const msg = friendlyError(e);
     if (e.final || attempts >= TRIES) {
@@ -316,9 +350,17 @@ async function work(job, rec) {
     } catch { /* the list just shows a number */ }
   }
 
+  // Already in the shop? The exact same photo file is held back.
+  if (!job.allowDup && !job.video) {
+    const same = await sameFileInShop(job);
+    if (same) throw dupError(`Already uploaded as ${toyLabel(same)}. Not uploaded again.`, same);
+  }
+
+  // The photo's fingerprint: for spotting other angles of the same toy and
+  // toys already in the shop (and kept with the new toy for later checks).
   let vector = job.vector || null;
-  if (job.group && !vector) {
-    step(job)('Checking for other angles…');
+  if (!vector) {
+    step(job)(job.group ? 'Checking for other angles…' : 'Checking the photo…');
     const limit = timeout(MODEL_LIMIT, 'Loading the photo matcher');
     // If the matcher cannot load in time, the photo just becomes its own toy.
     vector = await Promise.race([(async () => {
@@ -341,6 +383,12 @@ async function work(job, rec) {
     }
   }
 
+  // A different photo of a toy that is already in the shop.
+  if (!job.allowDup && vector) {
+    const alike = await lookAlikeInShop(vector, job);
+    if (alike) throw dupError(`Looks like ${toyLabel(alike)}, already uploaded. Not uploaded yet.`, alike);
+  }
+
   if (/\.heic$/i.test(job.name) && !job.type.includes('jpeg')) {
     throw Object.assign(new Error('iPhone HEIC photo: export it as JPEG (or pick it with the phone, which converts it).'), { final: true });
   }
@@ -348,6 +396,7 @@ async function work(job, rec) {
     ...job.options,
     toyId: job.toyId,
     vector: vector || undefined,
+    file: { name: job.name, size: job.size ?? null, hash: job.hash || null, modified: job.lastModified || null, pos: job.pos || null },
     cutout: rec.cut || null,
     plate: rec.plate || null,
   }, (s) => step(job)(s + '…'));
@@ -358,6 +407,72 @@ async function work(job, rec) {
     toyThumb: toy.thumb_path,
     step: aiError ? `Ready to review. AI could not name it: ${aiError}` : `Ready to review · ${kwacha(toy.price)}`,
   };
+}
+
+// ---------- Spotting a photo that was uploaded before ----------
+async function fingerprint(buf) {
+  try {
+    const d = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    return null;
+  }
+}
+
+function sameFileInList(rec) {
+  return jobs.find((j) => j.id !== rec.id && !j.video && j.state !== 'dup'
+    && ((rec.hash && j.hash === rec.hash) || (j.name === rec.name && j.size != null && j.size === rec.size)));
+}
+
+const toyLabel = (t) => `${t.code ? `${t.code} ` : ''}${t.name || 'a toy'}${t.status && t.status !== 'available' ? ` (${t.status === 'review' ? 'in Review' : t.status})` : ''}`;
+const dupError = (message, toy) => Object.assign(new Error(message), {
+  dup: { id: toy.id, code: toy.code || null, name: toy.name || null, status: toy.status || null },
+});
+
+// Toys made by this list (another angle merged in, or this very photo on an
+// earlier try) never count as duplicates of it.
+const ownToys = () => new Set(jobs.flatMap((j) => [j.ownerId, j.toyId]).filter(Boolean));
+
+async function sameFileInShop(job) {
+  const own = ownToys();
+  const pick = (data) => (data || []).find((t) => !own.has(t.id));
+  const cols = 'id, code, name, status';
+  if (job.hash) {
+    const { data, error } = await supabase.from('toys').select(cols).eq('ai_labels->file->>hash', job.hash).limit(5);
+    if (error) throw error;
+    const t = pick(data);
+    if (t) return t;
+  }
+  if (job.size != null) {
+    const { data, error } = await supabase.from('toys').select(cols)
+      .eq('ai_labels->file->>name', job.name).eq('ai_labels->file->>size', String(job.size)).limit(5);
+    if (error) throw error;
+    return pick(data) || null;
+  }
+  return null;
+}
+
+// The shop's toys with fingerprints, fetched again after a few minutes.
+let shop = null;
+async function shopVectors() {
+  if (shop && Date.now() - shop.at < T.shop) return shop;
+  const tv = await import('./toy-vectors.js');
+  const toys = await tv.shopToys();
+  shop = { at: Date.now(), toys, vectors: await tv.vectorsFor(toys), tv };
+  return shop;
+}
+
+async function lookAlikeInShop(vector, job) {
+  let s;
+  try { s = await shopVectors(); } catch { return null; } // cannot check now: upload it
+  const own = ownToys();
+  let best = null;
+  for (const t of s.toys) {
+    if (own.has(t.id) || t.id === job.toyId) continue;
+    const sim = s.tv.similarity(vector, s.vectors.get(t.id));
+    if (sim >= s.tv.SAME_PHOTO && (!best || sim > best.sim)) best = { ...t, sim };
+  }
+  return best;
 }
 
 // ---------- Keep the screen on while uploading ----------
@@ -376,7 +491,7 @@ function pill() {
   if (typeof document === 'undefined') return;
   let el = document.getElementById('uploadPill');
   const c = counts();
-  const show = (c.left || c.error || intake) && !location.hash.startsWith('#upload');
+  const show = (c.left || c.error || c.dup || intake) && !location.hash.startsWith('#upload');
   if (!show) { el?.remove(); return; }
   if (!el) {
     el = document.createElement('a');
@@ -385,8 +500,10 @@ function pill() {
     el.href = '#upload';
     document.body.append(el);
   }
-  el.classList.toggle('bad', !c.left && !!c.error && !intake);
+  el.classList.toggle('bad', !c.left && !!(c.error || c.dup) && !intake);
   el.textContent = intake ? `Saving photos ${intake.done} of ${intake.total}`
-    : c.left ? `Uploading toys: ${c.done} of ${c.total} done` : `${c.error} photo${c.error === 1 ? '' : 's'} failed. Tap to see`;
+    : c.left ? `Uploading toys: ${c.done} of ${c.total - c.dup} done`
+    : c.error ? `${c.error} photo${c.error === 1 ? '' : 's'} failed. Tap to see`
+    : `${c.dup} photo${c.dup === 1 ? '' : 's'} already uploaded. Tap to see`;
 }
 if (typeof addEventListener === 'function') addEventListener('hashchange', pill);

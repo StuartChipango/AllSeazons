@@ -9,6 +9,7 @@ import { loadBitmap, toJpeg, canvasBlob, blobToBase64, renderFrame, renderPhoto,
 const RAW_MAX = 2560;
 const RAW_QUALITY = 0.92;
 import { nameFromFile } from '../lib.js';
+import { packVector } from './toy-vectors.js';
 
 // Recently used original photos, so redrawing a frame doesn't download them
 // again. Only the last few are kept: big photos fill a phone's memory fast.
@@ -245,7 +246,10 @@ export async function addToyFromPhoto(file, options, onStep = () => {}) {
       has_cutout: !!src.cutout,
       image_path: imagePath,
       ...plain,
-      ai_labels: { ...(labels || { error: aiError }), blurry },
+      // file: which phone photo it came from (to spot it being uploaded twice);
+      // vec: the photo's fingerprint (to spot the same toy in a new photo).
+      ai_labels: { ...(labels || { error: aiError }), blurry, file: options.file || undefined,
+        vec: options.vector ? packVector(options.vector) : undefined },
       needs_attention: !labels || labels.confidence === 'low',
     });
     if (saveError) throw saveError;
@@ -360,7 +364,7 @@ export async function relabel(toy) {
   return reframe(toy, {
     name: labels.name, tagline: labels.tagline || null, audience: labels.audience, condition: labels.condition,
     category: labels.category, age_range: labels.age_range, brand: labels.brand || null,
-    description: labels.description, ai_labels: labels, needs_attention: labels.confidence === 'low',
+    description: labels.description, ai_labels: { ...labels, file: toy.ai_labels?.file, vec: toy.ai_labels?.vec, not_duplicate: toy.ai_labels?.not_duplicate }, needs_attention: labels.confidence === 'low',
     ...(toy.has_cutout ? {} : { focus: labels.focus || null }),
   });
 }
@@ -376,7 +380,7 @@ export async function replacePhoto(toy, file, { relabel = false } = {}) {
   remember(toy.id, { image, cutout: null, plate: null });
   let blurry = false;
   try { blurry = sharpness(image) < BLUR_LIMIT; } catch { /* cannot tell */ }
-  let changes = { raw_path: rawPath, has_cutout: false, focus: null, framing: null, ai_labels: { ...(toy.ai_labels || {}), blurry } };
+  let changes = { raw_path: rawPath, has_cutout: false, focus: null, framing: null, ai_labels: { ...(toy.ai_labels || {}), blurry, file: undefined, vec: undefined } };
   if (relabel) {
     const labels = await nameToy(image).catch(() => null);
     if (labels) {
