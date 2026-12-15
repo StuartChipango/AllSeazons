@@ -905,6 +905,7 @@ export function guessFocus(image) {
     // A few background colours (wall, table, their shades), by k-means.
     const K = 8;
     let centres = Array.from({ length: K }, (_, j) => edge[Math.floor(((j + 0.5) / K) * edge.length)]);
+    let shares = [];
     for (let it = 0; it < 8; it++) {
       const sum = centres.map(() => [0, 0, 0, 0]);
       for (const p of edge) {
@@ -918,7 +919,12 @@ export function guessFocus(image) {
         s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++;
       }
       centres = sum.map((s, j) => (s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : centres[j]));
+      shares = sum.map((s) => s[3] / edge.length);
     }
+    // A toy that touches the photo's edge puts a little of its own colour in
+    // the edge too: only colours that cover a fair part of the edge count.
+    const bg = centres.filter((_, j) => shares[j] >= 0.08);
+    if (bg.length) centres = bg;
     const LIMIT = 40 ** 2;
     const fg = new Uint8Array(cw * ch);
     for (let y = 0; y < ch; y++) {
