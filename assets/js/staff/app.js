@@ -136,7 +136,7 @@ async function showApp() {
     me = { email: u?.user?.email, name: null, roles: ['owner'] };
   }
   if (!me?.email) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
     showLogin('This account is not on the team, or it is switched off. Ask the owner.');
     return;
   }
@@ -222,8 +222,9 @@ $('#loginForm').addEventListener('submit', async (e) => {
 });
 
 $('#signOut').addEventListener('click', async () => {
-  await supabase.auth.signOut();
   shared.me = null;
+  // Only this phone or computer: other devices stay signed in.
+  await supabase.auth.signOut({ scope: 'local' });
   location.hash = '';
   showLogin();
 });
@@ -248,6 +249,14 @@ for (const id of ['#plusGallery']) {
 }
 
 window.addEventListener('hashchange', () => { if (!$('#app').hidden) route(); });
+
+// The sign-in can end by itself (for example after signing out on another
+// device). Show the sign-in screen instead of letting every save fail.
+supabase.auth.onAuthStateChange((event) => {
+  if (event !== 'SIGNED_OUT' || !shared.me) return;
+  shared.me = null;
+  showLogin('You were signed out. Sign in again to carry on. Photos waiting to upload are kept on this phone.');
+});
 window.addEventListener('unhandledrejection', (e) => toast(friendlyError(e.reason), true));
 
 if (!configured) {

@@ -37,6 +37,13 @@ let ready = null;
 let running = 0;
 let started = false;
 let intake = null; // { done, total } while photos are being saved on the phone
+// True while nobody is signed in on this phone (for example after signing
+// out on another device). Uploads wait, untouched, until someone signs in.
+let signedOut = false;
+const SIGN_IN_WAIT = 'Waiting for you to sign in again. The photo is kept on this phone.';
+// A photo that failed only because the sign-in had ended (before this check
+// existed it showed "permission denied for table toys").
+const signInFailure = (j) => j.state === 'error' && /permission denied|JWT|not signed in|row-level security/i.test(j.error || j.step || '');
 
 // ---------- IndexedDB ----------
 let dbp = null;
@@ -111,10 +118,34 @@ export async function start() {
   if (started) return;
   started = true;
   try { await load(); } catch { started = false; return; }
+  // Uploads only work while someone is signed in. Wait when the sign-in
+  // ends, and carry on by themselves as soon as someone signs in again.
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT' || !session) { signedOut = true; pill(); return; }
+    // Supabase asks for no database work inside this callback.
+    setTimeout(() => signedIn(), 0);
+  });
   addEventListener('online', pump);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') { pump(); keepAwake(); }
   });
+  pump();
+}
+
+async function haveSession() {
+  try { const { data } = await supabase.auth.getSession(); return !!data?.session; } catch { return true; }
+}
+
+// Someone is signed in: photos that were waiting for that carry on, and any
+// that failed only because the sign-in had ended start again from scratch.
+async function signedIn() {
+  if (!(await haveSession())) return;
+  signedOut = false;
+  for (const j of jobs.filter((x) => signInFailure(x) || (x.state === 'waiting' && x.step === SIGN_IN_WAIT))) {
+    const rec = await getRec(j.id);
+    if (!rec?.blob) continue;
+    await save(j, { state: 'waiting', step: 'Carrying on', attempts: 0, error: null, notBefore: 0 });
+  }
   pump();
 }
 
@@ -255,7 +286,7 @@ export function pump() {
 }
 
 function next() {
-  if (lock !== 'mine' || !navigator.onLine) return;
+  if (lock !== 'mine' || !navigator.onLine || signedOut) return;
   const now = Date.now();
   while (running < PARALLEL) {
     const job = jobs.find((j) => {
@@ -288,7 +319,14 @@ function timeout(ms, what) {
   return p;
 }
 
+// The sign-in has ended: put the photo back to wait, without counting a try.
+async function waitForSignIn(job, attemptsBefore) {
+  signedOut = true;
+  await save(job, { state: 'waiting', step: SIGN_IN_WAIT, attempts: attemptsBefore, error: null, notBefore: 0 });
+}
+
 async function attempt(job) {
+  if (!(await haveSession())) { await waitForSignIn(job, job.attempts || 0); return; }
   const attempts = (job.attempts || 0) + 1;
   await save(job, { state: 'working', step: attempts > 1 ? `Trying again (${attempts} of ${TRIES})` : 'Starting', attempts });
   const limit = timeout(job.video ? VIDEO_LIMIT : PHOTO_LIMIT, 'This photo');
@@ -307,6 +345,8 @@ async function attempt(job) {
       await save(job, { state: 'dup', step: e.message, dupOf: e.dup, error: null });
       return;
     }
+    // Signed out part-way (the photo itself is fine): wait for a sign-in.
+    if (!(await haveSession())) { await waitForSignIn(job, attempts - 1); return; }
     console.error('upload', job.name, e);
     const msg = friendlyError(e);
     if (e.final || attempts >= TRIES) {
@@ -502,6 +542,7 @@ function pill() {
   }
   el.classList.toggle('bad', !c.left && !!(c.error || c.dup) && !intake);
   el.textContent = intake ? `Saving photos ${intake.done} of ${intake.total}`
+    : c.left && signedOut ? `Sign in again to upload ${c.left} photo${c.left === 1 ? '' : 's'}`
     : c.left ? `Uploading toys: ${c.done} of ${c.total - c.dup} done`
     : c.error ? `${c.error} photo${c.error === 1 ? '' : 's'} failed. Tap to see`
     : `${c.dup} photo${c.dup === 1 ? '' : 's'} already uploaded. Tap to see`;
