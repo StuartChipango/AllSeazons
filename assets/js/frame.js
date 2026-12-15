@@ -792,50 +792,50 @@ function cutoutCanvas(image, mask, w, h) {
   return c;
 }
 
-// Where the photo goes in the window when nobody placed it by hand.
-function autoPlace({ iw, ih, focus, pop, textTop }) {
-  const cover = Math.max(WIN.w / iw, WIN.h / ih);
-  // No toy position known (on-device naming): simply fill the window, with
-  // the middle of the photo a little above the middle so the name does not
-  // sit on the toy. No gaps, so nothing needs filling.
-  if (!focus) {
-    const dw = iw * cover;
-    const dh = ih * cover;
-    const dx = WIN.x + (WIN.w - dw) / 2;
-    const want = (WIN.y + textTop) / 2 - dh / 2;
-    const dy = Math.min(WIN.y, Math.max(WIN.y + WIN.h - dh, want));
-    return { dx, dy, dw, dh };
-  }
-  // A toy position is known: the toy is centred in the space above the name,
-  // as big as fits, never under the name. A toy too tall for that may pop out
-  // over the top of the frame (when there is a cutout); only if it still
-  // doesn't fit does the photo shrink, and the gaps get filled.
+// Most the photo is ever zoomed in past "just covers the window" when the
+// toy is small in the photo.
+const ZOOM_MAX = 1.6;
+
+// The photo always covers the whole area, edge to edge, so no made-up
+// background ever shows. Within that, the zoom and position are picked so the
+// toy (focus) is as big as it can be while staying whole inside `zone` (the
+// clear part above the name). When no zoom keeps it whole, the one that shows
+// the most of it wins. The toy may touch the frame's edge.
+export function coverPlace({ iw, ih, focus, box, zone }) {
+  const cover = Math.max(box.w / iw, box.h / ih);
   const [fl, ft, fr, fb] = cleanFocus(focus);
-  const fw = (fr - fl) * iw;
-  const fh = (fb - ft) * ih;
-  const zone = { l: WIN.x + GAP, r: WIN.x + WIN.w - GAP, t: pop ? 14 : WIN.y + GAP, b: textTop - GAP };
-  const sideRoom = pop ? WIN.w + 2 * (WIN.x - 14) : zone.r - zone.l;
-  const sFit = Math.min((zone.r - zone.l) / fw, (zone.b - (WIN.y + GAP)) / fh);
-  const sMax = Math.min(sideRoom / fw, (zone.b - zone.t) / fh);
-  const scale = sFit >= cover ? Math.min(sFit, cover * 2.2) : Math.min(cover, sMax);
-  const dw = iw * scale;
-  const dh = ih * scale;
-  const toyH = fh * scale;
-  const midX = WIN.x + WIN.w / 2;
-  const fitsAbove = toyH <= zone.b - (WIN.y + GAP);
-  const targetTop = fitsAbove ? (WIN.y + GAP + zone.b) / 2 - toyH / 2 : Math.max(zone.t, Math.min(WIN.y + GAP, zone.b - toyH));
-  let dx = midX - ((fl + fr) / 2) * dw;
-  let dy = targetTop - ft * dh;
+  const zw = zone.r - zone.l;
+  const zh = zone.b - zone.t;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-  if (dw >= WIN.w) {
-    const nx = clamp(dx, WIN.x + WIN.w - dw, WIN.x);
-    const okX = (x) => (pop ? x + fl * dw >= 14 && x + fr * dw <= SIZE - 14 : x + fl * dw >= zone.l - 1 && x + fr * dw <= zone.r + 1);
-    if (okX(nx)) dx = nx;
+  const at = (scale) => {
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const tw = (fr - fl) * dw;
+    const th = (fb - ft) * dh;
+    const dx = clamp((zone.l + zone.r) / 2 - ((fl + fr) / 2) * dw, box.x + box.w - dw, box.x);
+    const wantY = th <= zh ? (zone.t + zone.b) / 2 - ((ft + fb) / 2) * dh : zone.t - ft * dh;
+    const dy = clamp(wantY, box.y + box.h - dh, box.y);
+    // How much of the toy is inside the clear zone (1 = all of it).
+    const inX = Math.max(0, Math.min(zone.r, dx + fr * dw) - Math.max(zone.l, dx + fl * dw)) / tw;
+    const inY = Math.max(0, Math.min(zone.b, dy + fb * dh) - Math.max(zone.t, dy + ft * dh)) / th;
+    return { dx, dy, dw, dh, seen: inX * inY };
+  };
+  let best = null;
+  for (let k = ZOOM_MAX; k >= 1 - 1e-9; k -= 0.02) {
+    const p = at(cover * k);
+    if (p.seen >= 0.999) return p;
+    if (!best || p.seen > best.seen + 0.005) best = p;
   }
-  if (dh >= WIN.h) {
-    const ny = clamp(dy, WIN.y + WIN.h - dh, WIN.y);
-    if (ny + ft * dh >= zone.t - 1 && ny + fb * dh <= zone.b + 1) dy = ny;
-  }
+  return best;
+}
+
+// Where the photo goes in the window when nobody placed it by hand: it fills
+// the window, with the toy as big as fits above the name.
+function autoPlace({ iw, ih, focus, textTop }) {
+  const edge = 4;
+  const box = { x: WIN.x - edge, y: WIN.y - edge, w: WIN.w + 2 * edge, h: WIN.h + 2 * edge };
+  const zone = { l: WIN.x + 6, r: WIN.x + WIN.w - 6, t: WIN.y + 6, b: textTop - 4 };
+  const { dx, dy, dw, dh } = coverPlace({ iw, ih, focus, box, zone });
   return { dx, dy, dw, dh };
 }
 
@@ -1015,7 +1015,7 @@ export async function renderFrame({ image, name, tagline = null, audience = 'neu
     const dh = ih * cover * manual.zoom;
     place = { dx: WIN.x + WIN.w / 2 - manual.cx * dw, dy: WIN.y + WIN.h / 2 - manual.cy * dh, dw, dh };
   } else {
-    place = autoPlace({ iw, ih, focus, pop, textTop });
+    place = autoPlace({ iw, ih, focus, textTop });
   }
   const { dx, dy, dw, dh } = place;
 
@@ -1068,7 +1068,6 @@ export function renderPhoto({ image, focus = null, plate = null, size = 1080, fr
   const cover = Math.max(size / iw, size / ih);
   const manual = cleanFraming(framing);
   let scale = cover;
-  let [fl, ft, fr, fb] = [0, 0, 1, 1];
   let dx;
   let dy;
   if (manual) {
@@ -1077,28 +1076,13 @@ export function renderPhoto({ image, focus = null, plate = null, size = 1080, fr
     dy = size / 2 - manual.cy * ih * scale;
   } else {
     if (!focus) focus = guessFocus(image);
-    if (focus) {
-      [fl, ft, fr, fb] = cleanFocus(focus);
-      const room = size * 0.92;
-      scale = Math.min(cover, room / ((fr - fl) * iw), room / ((fb - ft) * ih));
-    }
-    dx = size / 2 - ((fl + fr) / 2) * iw * scale;
-    dy = size / 2 - ((ft + fb) / 2) * ih * scale;
+    const m = size * 0.02;
+    const p = coverPlace({ iw, ih, focus, box: { x: 0, y: 0, w: size, h: size }, zone: { l: m, r: size - m, t: m, b: size - m } });
+    scale = p.dw / iw;
+    ({ dx, dy } = p);
   }
   const dw = iw * scale;
   const dh = ih * scale;
-  if (!manual) {
-    // Fill the square where the photo is big enough, keeping the toy whole.
-    const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-    if (dw >= size) {
-      const nx = clamp(dx, size - dw, 0);
-      if (nx + fl * dw >= 0 && nx + fr * dw <= size) dx = nx;
-    }
-    if (dh >= size) {
-      const ny = clamp(dy, size - dh, 0);
-      if (ny + ft * dh >= 0 && ny + fb * dh <= size) dy = ny;
-    }
-  }
   const filled = edgeFill(ctx, plate || image, dx, dy, dw, dh, { x: 0, y: 0, w: size, h: size }, { focus, plate: !!plate });
   drawPhoto(ctx, image, dx, dy, dw, dh, filled);
   sharpen(ctx, 0, 0, size, size);

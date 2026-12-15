@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>Frame preview</title>
+<style>body{font:12px system-ui;margin:4px;background:#fff}#out{display:grid;grid-template-columns:repeat(4,160px);gap:6px}canvas{width:160px;height:160px;display:block}b{display:block}</style>
+<div id="out"></div>
+<script type="module">
+import { renderFrame } from '../assets/js/frame.js';
+import { renderFrame as before } from 'https://raw.githack.com/StuartChipango/AllSeazons/cba7e92/assets/js/frame.js';
+const B = 'https://bibeeobkgrrrvvrwebpp.supabase.co/storage/v1/object/public/toys/';
+const T = await (await fetch('./toys.json')).json();
+const pick = new URLSearchParams(location.search).get('only');
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = no; i.src = src; });
+for (const [code, name, tagline, audience, condition, photo] of T) {
+  if (pick && !pick.split(',').includes(code.slice(3))) continue;
+  const a = document.createElement('div'); a.innerHTML = `<b>${code} now</b>`;
+  const b = document.createElement('div'); b.innerHTML = `<b>${code} new</b>`;
+  document.getElementById('out').append(a, b);
+  try {
+    const image = await load(B + photo);
+    a.append(await before({ image, name, tagline, audience, condition }));
+    b.append(await renderFrame({ image, name, tagline, audience, condition }));
+  } catch (e) { b.append(String(e)); }
+}
+document.title = 'done';
+</script>
