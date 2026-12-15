@@ -2,7 +2,7 @@ import { esc, kwacha, AGES } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { shared, refreshBadges } from './app.js';
 import { $, $$, toast, seg, confirmBox, busy } from './ui.js';
-import { reframe, replacePhoto, deleteToyFiles, relabel, flipToy } from './photos.js';
+import { reframe, refit, replacePhoto, deleteToyFiles, relabel, flipToy } from './photos.js';
 import { autoTopLine } from '../frame.js';
 import { mediaHtml, wireMedia } from './media.js';
 import { openAdjust } from './adjust.js';
@@ -26,13 +26,15 @@ export async function show(main) {
 // is drawn in the browser, so a toy whose name, top line or group changed is
 // redrawn here once, the first time the page is opened after the check.
 async function redrawChecked() {
-  for (const t of toys.filter((x) => x.ai_labels?.claude_check?.redraw && x.raw_path)) {
+  for (const t of toys.filter((x) => (x.ai_labels?.claude_check?.redraw || x.ai_labels?.refit) && x.raw_path)) {
     if (!root) return;
     const el = root.querySelector(`.rcard[data-id="${t.id}"]`);
     el?.querySelector('.pic')?.insertAdjacentHTML('beforeend', '<div class="working">Redrawing…</div>');
     try {
-      const check = { ...t.ai_labels.claude_check, redraw: false };
-      Object.assign(t, await reframe(t, { ai_labels: { ...t.ai_labels, claude_check: check } }));
+      const { refit: again, ...labels } = t.ai_labels;
+      if (labels.claude_check) labels.claude_check = { ...labels.claude_check, redraw: false };
+      // refit: the automatic fit was improved, so the website photo is redone too.
+      Object.assign(t, await (again ? refit(t, { ai_labels: labels }) : reframe(t, { ai_labels: labels })));
     } catch (e) {
       toast(`${t.name}: ${friendlyError(e)}`, true);
     }

@@ -294,6 +294,17 @@ export async function reframe(toy, changes) {
   return data;
 }
 
+// Redo the website photo and the social picture with the automatic fit, after
+// the fit itself was improved. changes are saved with them.
+export async function refit(toy, changes = {}) {
+  const src = await sourceImage(toy);
+  const plain = await uploadPlain(toy.id, src, toy.focus, toy.framing ?? null);
+  const saved = await reframe(toy, { ...changes, ...plain });
+  const old = [toy.photo_path, toy.thumb_path].filter(Boolean);
+  if (old.length) supabase.storage.from('toys').remove(old).catch(() => {});
+  return saved;
+}
+
 // The owner's own zoom and position from the "Adjust photo" screen (null =
 // back to automatic). Redoes the social picture and the website photo.
 // Returns the saved toy; remembered is false until the database update with
