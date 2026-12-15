@@ -90,10 +90,33 @@ const NO_COLOUR = new Set(['Building Blocks', 'Wooden Blocks', 'Stacking Rings',
 
 let ready = null;
 let attempts = 0;
+// A download that stalls on a weak connection never finishes and never
+// fails. Give up after a while, so photos are never stuck behind it.
+const LOAD_LIMIT = globalThis.AS_MODEL_LIMIT ?? 2 * 60 * 1000;
+// After the recogniser fails to load, photos skip it for a few minutes
+// (they upload with a plain name) instead of each waiting for it again.
+const REST = globalThis.AS_MODEL_REST ?? 5 * 60 * 1000;
+let restUntil = 0;
 
-// Load once; after a failure (no internet) the next photo tries again.
+// Load once; after a failure (no internet) a later photo tries again.
 function loaded(onStep) {
-  if (!ready) ready = load(onStep).catch((e) => { ready = null; throw e; });
+  if (!ready && Date.now() < restUntil) {
+    return Promise.reject(new Error('The toy recogniser is not available right now.'));
+  }
+  if (!ready) {
+    let timer;
+    const attempt = Promise.race([
+      load(onStep),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('The toy recogniser took too long to load.')), LOAD_LIMIT);
+      }),
+    ]).finally(() => clearTimeout(timer)).catch((e) => {
+      if (ready === attempt) ready = null;
+      restUntil = Date.now() + REST;
+      throw e;
+    });
+    ready = attempt;
+  }
   return ready;
 }
 

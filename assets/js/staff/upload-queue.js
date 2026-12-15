@@ -19,7 +19,7 @@ const PARALLEL = globalThis.matchMedia?.('(pointer: coarse)').matches ? 1 : 2;
 // A step that takes longer than this is given up and tried again. Saving
 // and naming one photo normally takes well under a minute.
 // (Tests make these shorter through globalThis.AS_UPLOAD_TIMES.)
-const T = { photo: 3 * 60 * 1000, video: 15 * 60 * 1000, model: 90 * 1000, wait: [15000, 60000], ...globalThis.AS_UPLOAD_TIMES };
+const T = { photo: 8 * 60 * 1000, video: 15 * 60 * 1000, model: 90 * 1000, wait: [15000, 60000], ...globalThis.AS_UPLOAD_TIMES };
 const PHOTO_LIMIT = T.photo;
 const VIDEO_LIMIT = T.video;
 const MODEL_LIMIT = T.model;
