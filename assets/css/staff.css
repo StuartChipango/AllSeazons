@@ -178,6 +178,15 @@ details.more-box[open] > summary::before { content: '▾ '; }
 .act:disabled { opacity: .5; }
 .rcard details > summary { cursor: pointer; font-weight: 800; font-size: 14px; }
 .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mini .price-field { grid-column: 1 / -1; }
+.price-step { display: flex; gap: 6px; align-items: stretch; }
+.price-step button { flex: 0 0 auto; min-width: 64px; min-height: 44px; border: 2px solid var(--ink); border-radius: 12px; background: var(--yellow); font: 700 16px var(--display); color: var(--ink); cursor: pointer; }
+.price-step button:active { transform: translateY(1px); }
+.price-box { flex: 1; display: flex; align-items: center; gap: 4px; border: 2px solid var(--line); border-radius: 12px; padding: 0 10px; background: #fff; }
+.price-box b { color: var(--muted); }
+.rcard .price-box input { border: 0; outline: 0; padding: 0; min-height: 40px; width: 100%; font-size: 20px; font-weight: 700; text-align: center; background: transparent; -moz-appearance: textfield; }
+.price-box input::-webkit-outer-spin-button, .price-box input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.price-box:focus-within { border-color: var(--ink); }
 .seg { display: flex; gap: 6px; flex-wrap: wrap; }
 .seg .chip { min-height: 36px; padding: 0 12px; font-size: 13px; }
 .review-empty { text-align: center; padding: 30px 16px; }

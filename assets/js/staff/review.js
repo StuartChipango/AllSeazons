@@ -61,7 +61,6 @@ export function leave() { root = null; dupes.leave(); }
 const halfMade = (t) => (t.name === 'New toy' && !t.raw_path && !t.image_path ? 1 : 0);
 
 function card(t) {
-  const priceOptions = [...new Set([...shared.tiers, t.price])].sort((a, b) => a - b);
   const ai = t.ai_labels || {};
   const flag = halfMade(t) ? 'This upload did not finish, so it has no photo. Add a photo or delete it.'
     : ai.error ? `AI could not name this one (${esc(ai.error)}). Please type the name.`
@@ -85,7 +84,12 @@ function card(t) {
         ${seg('audience', t.audience, [['boys', 'Boys'], ['girls', 'Girls'], ['neutral', 'Neutral']])}
         ${seg('condition', t.condition, [['used', 'Used'], ['new', 'New']])}
         <div class="mini">
-          <label class="field"><span>Price</span><select data-f="price">${priceOptions.map((p) => `<option value="${p}" ${p === t.price ? 'selected' : ''}>${kwacha(p)}</option>`).join('')}<option value="other">Other…</option></select></label>
+          <div class="field price-field"><span>Price</span>
+            <div class="price-step">
+              <button type="button" data-step="-10" aria-label="K10 less">▼ 10</button>
+              <label class="price-box"><b>K</b><input type="number" data-f="price" inputmode="numeric" min="0" step="10" value="${t.price}" aria-label="Price in kwacha"></label>
+              <button type="button" data-step="10" aria-label="K10 more">▲ 10</button>
+            </div></div>
           <label class="field"><span>Type</span><select data-f="category"><option value="">—</option>${shared.categories.map((c) => `<option ${c === t.category ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
           <label class="field"><span>Age</span><select data-f="age_range"><option value="">—</option>${AGES.map((a) => `<option ${a === t.age_range ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
           <label class="field"><span>How many</span><input type="number" min="1" data-f="quantity" value="${t.quantity}"></label>
@@ -227,14 +231,28 @@ function wire() {
       $$(`[data-seg="${b.dataset.seg}"]`, el).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       save(t, { [b.dataset.seg]: b.dataset.value }, b);
     }));
-    el.querySelector('[data-f="price"]').addEventListener('change', (e) => {
-      let v = e.target.value;
-      if (v === 'other') {
-        v = prompt('Price in kwacha', t.price);
-        if (!v || !(parseInt(v, 10) > 0)) { e.target.value = t.price; return; }
-      }
-      save(t, { price: parseInt(v, 10) }, e.target);
-    });
+    // Price: the arrows move it K10 at a time (saved once the taps stop), or
+    // tap the number and type any price.
+    const priceIn = el.querySelector('[data-f="price"]');
+    let priceTimer;
+    const savePrice = () => {
+      clearTimeout(priceTimer);
+      const v = parseInt(priceIn.value, 10);
+      if (!(v > 0)) { priceIn.value = t.price; return; }
+      if (v !== t.price) save(t, { price: v }, priceIn);
+    };
+    priceIn.addEventListener('focus', () => priceIn.select());
+    priceIn.addEventListener('change', savePrice);
+    priceIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') priceIn.blur(); });
+    $$('[data-step]', el).forEach((b) => b.addEventListener('click', () => {
+      const now = parseInt(priceIn.value, 10) || t.price || 0;
+      const step = Number(b.dataset.step);
+      // From an odd price, the first tap lands on a round K10.
+      const next = step > 0 ? Math.floor(now / 10) * 10 + 10 : Math.ceil(now / 10) * 10 - 10;
+      priceIn.value = Math.max(10, next);
+      clearTimeout(priceTimer);
+      priceTimer = setTimeout(savePrice, 700);
+    }));
     el.querySelector('[data-f="quantity"]').addEventListener('change', (e) => save(t, { quantity: Math.max(1, parseInt(e.target.value, 10) || 1) }, e.target));
     el.querySelector('[data-f="category"]').addEventListener('change', (e) => save(t, { category: e.target.value || null }, e.target));
     el.querySelector('[data-f="age_range"]').addEventListener('change', (e) => save(t, { age_range: e.target.value || null }, e.target));
