@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Boxes</title>
+<style>body{font:11px system-ui;margin:4px}#out{display:grid;grid-template-columns:repeat(6,104px);gap:4px}canvas{width:104px;height:104px;display:block}</style>
+<div id="out"></div>
+<script type="module">
+import { guessFocus } from '../assets/js/frame.js';
+const B = 'https://bibeeobkgrrrvvrwebpp.supabase.co/storage/v1/object/public/toys/';
+const T = await (await fetch('./toys.json')).json();
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = no; i.src = src; });
+for (const t of T) {
+  const img = await load(B + t[5]);
+  const f = guessFocus(img);
+  const c = document.createElement('canvas'); c.width = 208; c.height = 208;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0, 208, 208);
+  g.strokeStyle = '#f0f'; g.lineWidth = 4; g.strokeRect(f[0]*208, f[1]*208, (f[2]-f[0])*208, (f[3]-f[1])*208);
+  const d = document.createElement('div'); d.append(c, t[0].slice(3)); document.getElementById('out').append(d);
+}
+document.title = 'done';
+</script>
