@@ -959,7 +959,7 @@ export function guessFocus(image) {
       for (let i = counts.length - 1; i >= 0; i--) { acc += counts[i]; if (acc > cut) { hi = i; break; } }
       return [lo / counts.length, (hi + 1) / counts.length];
     };
-    const pad = 0.05;
+    const pad = 0.06;
     const [l, r] = span(cols);
     const [t, b] = span(rows);
     const box = [Math.max(0, l - pad), Math.max(0, t - pad), Math.min(1, r + pad), Math.min(1, b + pad)];
