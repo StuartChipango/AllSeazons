@@ -839,9 +839,102 @@ function autoPlace({ iw, ih, focus, pop, textTop }) {
   return { dx, dy, dw, dh };
 }
 
+// The two lines the frame shows for a name with no top line set: a name too
+// long for one big line gives its first words to the thin top line.
+function autoLines(ctx, title, fonts) {
+  return fit(ctx, title, 900, 150, 110, 700, fonts.bold).text !== title ? splitName(title) : ['', title];
+}
+
+// The thin top line the frame will draw for this name when no top line is
+// set ('' when the name fits on the big line), so the Review page can show it.
+export async function autoTopLine(name) {
+  const fonts = await loadFrameFonts();
+  const c = document.createElement('canvas').getContext('2d');
+  return autoLines(c, String(name || '').trim(), fonts)[0];
+}
+
+// Where the toy is in a photo nobody marked, as a focus box [l, t, r, b]: the
+// photo's outer edge is wall or table, so its colours are the background, and
+// the box goes round everything that stands out from them (shadows included,
+// so the box errs on the big side and the toy is never cut). When almost
+// nothing stands out, the middle 84% is kept, as before.
+export function guessFocus(image) {
+  const fallback = [0.08, 0.08, 0.92, 0.92];
+  try {
+    const [w, h] = dims(image);
+    if (!w || !h) return fallback;
+    const k = 128 / Math.max(w, h);
+    const cw = Math.max(8, Math.round(w * k));
+    const ch = Math.max(8, Math.round(h * k));
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(image, 0, 0, cw, ch);
+    const px = g.getImageData(0, 0, cw, ch).data;
+    const ring = Math.max(2, Math.round(Math.min(cw, ch) * 0.04));
+    const edge = [];
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        if (x >= ring && x < cw - ring && y >= ring && y < ch - ring) continue;
+        const i = (y * cw + x) * 4;
+        edge.push([px[i], px[i + 1], px[i + 2]]);
+      }
+    }
+    // A few background colours (wall, table, their shades), by k-means.
+    const K = 6;
+    let centres = Array.from({ length: K }, (_, j) => edge[Math.floor(((j + 0.5) / K) * edge.length)]);
+    for (let it = 0; it < 8; it++) {
+      const sum = centres.map(() => [0, 0, 0, 0]);
+      for (const p of edge) {
+        let best = 0;
+        let bd = Infinity;
+        centres.forEach((q, j) => {
+          const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2;
+          if (d < bd) { bd = d; best = j; }
+        });
+        const s = sum[best];
+        s[0] += p[0]; s[1] += p[1]; s[2] += p[2]; s[3]++;
+      }
+      centres = sum.map((s, j) => (s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : centres[j]));
+    }
+    const LIMIT = 46 ** 2;
+    const cols = new Array(cw).fill(0);
+    const rows = new Array(ch).fill(0);
+    let total = 0;
+    for (let y = 0; y < ch; y++) {
+      for (let x = 0; x < cw; x++) {
+        const i = (y * cw + x) * 4;
+        let near = Infinity;
+        for (const q of centres) near = Math.min(near, (px[i] - q[0]) ** 2 + (px[i + 1] - q[1]) ** 2 + (px[i + 2] - q[2]) ** 2);
+        if (near > LIMIT) { cols[x]++; rows[y]++; total++; }
+      }
+    }
+    if (total < cw * ch * 0.03) return fallback;
+    // Ignore the odd stray speck: trim 1% of the standing-out pixels each side.
+    const span = (counts) => {
+      const cut = total * 0.01;
+      let acc = 0;
+      let lo = 0;
+      for (let i = 0; i < counts.length; i++) { acc += counts[i]; if (acc > cut) { lo = i; break; } }
+      acc = 0;
+      let hi = counts.length - 1;
+      for (let i = counts.length - 1; i >= 0; i--) { acc += counts[i]; if (acc > cut) { hi = i; break; } }
+      return [lo / counts.length, (hi + 1) / counts.length];
+    };
+    const pad = 0.03;
+    const [l, r] = span(cols);
+    const [t, b] = span(rows);
+    const box = [Math.max(0, l - pad), Math.max(0, t - pad), Math.min(1, r + pad), Math.min(1, b + pad)];
+    return box[2] - box[0] < 0.1 || box[3] - box[1] < 0.1 ? fallback : box;
+  } catch {
+    return fallback;
+  }
+}
+
 // scale: 1 makes 1080 x 1080, 2 makes 2160 x 2160 (the "Best quality" download).
 // framing: manual zoom and position (see cleanFraming); overrides focus.
-export async function renderFrame({ image, name, tagline = '', audience = 'neutral', condition = 'used', look = 'classic', focus = null, cutout = null, plate = null, framing = null, scale = 1 }) {
+export async function renderFrame({ image, name, tagline = null, audience = 'neutral', condition = 'used', look = 'classic', focus = null, cutout = null, plate = null, framing = null, scale = 1 }) {
   const fonts = await loadFrameFonts();
   await loadLogo();
   const style = STYLE[audience] ? audience : 'neutral';
@@ -863,8 +956,9 @@ export async function renderFrame({ image, name, tagline = '', audience = 'neutr
   ctx.textBaseline = 'alphabetic';
   let title = String(name || 'Unnamed toy').trim();
   let sub = String(tagline || '').trim();
-  // A long name with no tagline: move its first words up to the thin line.
-  if (!sub && fit(ctx, title, 900, 150, 110, 700, fonts.bold).text !== title) [sub, title] = splitName(title);
+  // A long name with no top line set: move its first words up to the thin
+  // line. An empty top line ('') means "no top line", so the name stays whole.
+  if (tagline == null) [sub, title] = autoLines(ctx, title, fonts);
   const big = fit(ctx, title, 900, 172, 70, 700, fonts.bold);
   const small = sub ? fit(ctx, sub, 760, 104, 52, 300, fonts.thin) : null;
   const nameBase = 1000;
@@ -874,6 +968,9 @@ export async function renderFrame({ image, name, tagline = '', audience = 'neutr
   const [iw, ih] = dims(image);
   const pop = !!cutout;
   const manual = cleanFraming(framing);
+  // Without a known toy position, find it, so the whole toy is shown as big
+  // as fits above the name, never cut by the words or the window's edges.
+  if (!manual && !focus) focus = guessFocus(image);
   let place;
   if (manual) {
     const cover = Math.max(WIN.w / iw, WIN.h / ih);
@@ -942,6 +1039,7 @@ export function renderPhoto({ image, focus = null, plate = null, size = 1080, fr
     dx = size / 2 - manual.cx * iw * scale;
     dy = size / 2 - manual.cy * ih * scale;
   } else {
+    if (!focus) focus = guessFocus(image);
     if (focus) {
       [fl, ft, fr, fb] = cleanFocus(focus);
       const room = size * 0.92;

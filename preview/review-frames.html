@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>Frame preview</title>
+<style>body{font:14px system-ui;margin:8px;background:#fff}.row{display:flex;gap:8px;margin-bottom:10px;align-items:flex-start}.row div{width:300px}.row img,.row canvas{width:300px;height:300px;display:block;border:1px solid #ccc}h3{margin:4px 0}</style>
+<div id="out">Loading…</div>
+<script type="module">
+import { renderFrame } from '../assets/js/frame.js';
+const B = 'https://bibeeobkgrrrvvrwebpp.supabase.co/storage/v1/object/public/toys/';
+const T = [
+ ['AS-0437','Paw Patrol Chase Tiger Car','Jungle Pups','boys','used','7b91e2d1-5712-4d39-9025-e219fe462342/photo-1797059073501.jpg','7b91e2d1-5712-4d39-9025-e219fe462342/1797310723323.jpg'],
+ ['AS-0432','Spidey Spider Crawl-R','Marvel','boys','used','686eb596-bc86-46f1-bad7-8631eea9e4a7/photo-1797059048722.jpg','686eb596-bc86-46f1-bad7-8631eea9e4a7/1797310700902.jpg'],
+ ['AS-0446','Spirit Horse Set','Big & Small','girls','used','b3414cd6-cab7-4822-bf33-81c62ce577f9/photo-1797059117827.jpg','b3414cd6-cab7-4822-bf33-81c62ce577f9/1797310755307.jpg'],
+ ['AS-0459','LOL Surprise Doll Set','5 Dolls & Cozy Coupe','neutral','used','10ab9ccc-cbff-44be-b06f-4fed33f9f521/photo-1797059179272.jpg','10ab9ccc-cbff-44be-b06f-4fed33f9f521/1797310793786.jpg'],
+ ['AS-0449','Super Wings Set','Set Of 4','boys','used','07e9c619-8625-424e-abd6-ed53bd94eb1e/photo-1797059133914.jpg','07e9c619-8625-424e-abd6-ed53bd94eb1e/1797310764028.jpg'],
+ ['AS-0433','Cinderella Story Book','Book & CD','neutral','used','352029e9-c49e-4711-a97f-b1f6097629b4/photo-1797059054881.jpg','352029e9-c49e-4711-a97f-b1f6097629b4/1797310706116.jpg'],
+ ['AS-0457','Slazenger Swim Set','Goggles & Cap','neutral','new','b15d8a93-460b-4caa-9a62-6fb7bee0e8b0/photo-1797059172453.jpg','b15d8a93-460b-4caa-9a62-6fb7bee0e8b0/1797310788057.jpg'],
+ ['AS-0387','Bob The Builder Plush',null,'neutral','used','5f5a1a30-8cb8-4a67-ab2f-25ac6fdeeaa6/photo-1795877117933.jpg','5f5a1a30-8cb8-4a67-ab2f-25ac6fdeeaa6/1797310663626.jpg'],
+];
+const load = (src) => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = no; i.src = src; });
+const out = document.getElementById('out'); out.textContent = '';
+for (const [code, name, tagline, audience, condition, photo, image] of T) {
+  const row = document.createElement('div'); row.className = 'row';
+  row.innerHTML = `<div><h3>${code} now</h3><img src="${B + image}"></div><div><h3>New</h3></div>`;
+  out.append(row);
+  try {
+    const c = await renderFrame({ image: await load(B + photo), name, tagline, audience, condition });
+    row.lastElementChild.append(c);
+  } catch (e) { row.lastElementChild.append(String(e)); }
+}
+document.title = 'done';
+</script>

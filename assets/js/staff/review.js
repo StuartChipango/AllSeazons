@@ -3,6 +3,7 @@ import { supabase, imageUrl, friendlyError } from '../db.js';
 import { shared, refreshBadges } from './app.js';
 import { $, $$, toast, seg, confirmBox, busy } from './ui.js';
 import { reframe, replacePhoto, deleteToyFiles, relabel, flipToy } from './photos.js';
+import { autoTopLine } from '../frame.js';
 import { mediaHtml, wireMedia } from './media.js';
 import { openAdjust } from './adjust.js';
 
@@ -71,7 +72,11 @@ function card(t) {
         ${flag ? `<div class="flag">${flag}</div>` : ''}
         ${checkNote(t)}
         ${ai.error && t.raw_path ? '<button class="btn soft small" data-act="ai">Try AI again</button>' : ''}
-        <label><span class="lbl">Name</span><input type="text" class="nm-input" data-f="name" value="${esc(t.name)}" maxlength="40"></label>
+        <div class="lines">
+          <label class="line"><span class="lbl">Top line <small>thin, optional</small></span>
+            <span class="line-row"><input type="text" class="tl-input" data-f="tagline" value="${esc(t.tagline || '')}" maxlength="30" placeholder="${t.tagline === '' ? 'None' : 'e.g. Big &amp; Small'}">${t.tagline === '' ? '' : '<button type="button" class="line-clear" data-act="clear-top" aria-label="Remove the top line">✕</button>'}</span></label>
+          <label class="line"><span class="lbl">Main line <small>bold</small></span><input type="text" class="nm-input" data-f="name" value="${esc(t.name)}" maxlength="40"></label>
+        </div>
         ${seg('audience', t.audience, [['boys', 'Boys'], ['girls', 'Girls'], ['neutral', 'Neutral']])}
         ${seg('condition', t.condition, [['used', 'Used'], ['new', 'New']])}
         <div class="mini">
@@ -80,8 +85,7 @@ function card(t) {
           <label class="field"><span>Age</span><select data-f="age_range"><option value="">—</option>${AGES.map((a) => `<option ${a === t.age_range ? 'selected' : ''}>${a}</option>`).join('')}</select></label>
           <label class="field"><span>How many</span><input type="number" min="1" data-f="quantity" value="${t.quantity}"></label>
         </div>
-        <details><summary>More: top line, photos and video</summary>
-          <label class="field" style="margin-top:8px"><span>Small top line (optional)</span><input type="text" data-f="tagline" value="${esc(t.tagline || '')}" maxlength="30" placeholder="e.g. Big &amp; Small"></label>
+        <details><summary>More: photos and video</summary>
           ${t.image_path ? mediaHtml(t) : ''}
         </details>
         <div class="acts">
@@ -90,6 +94,16 @@ function card(t) {
         </div>
       </div>
     </article>`;
+}
+
+// A toy with no top line set and a long name: the picture moves the name's
+// first words to the top line, so show them there (greyed) to edit or remove.
+async function showAutoTopLines() {
+  for (const t of toys.filter((x) => x.tagline == null && x.name)) {
+    const top = await autoTopLine(t.name).catch(() => '');
+    const input = root?.querySelector(`.rcard[data-id="${t.id}"] [data-f="tagline"]`);
+    if (input && top) input.placeholder = `${top} (from the name)`;
+  }
 }
 
 function render() {
@@ -185,8 +199,14 @@ function wire() {
       const name = e.target.value.trim();
       if (name) save(t, { name }, e.target);
     });
+    // An empty top line is saved as '' (no top line), so a long name is not
+    // split onto it again.
     el.querySelector('[data-f="tagline"]').addEventListener('change', (e) => {
-      save(t, { tagline: e.target.value.trim() || null }, e.target);
+      save(t, { tagline: e.target.value.trim() }, e.target);
+    });
+    el.querySelector('[data-act="clear-top"]')?.addEventListener('click', (e) => {
+      el.querySelector('[data-f="tagline"]').value = '';
+      save(t, { tagline: '' }, e.currentTarget);
     });
     $$('[data-seg]', el).forEach((b) => b.addEventListener('click', () => {
       if (t[b.dataset.seg] === b.dataset.value) return;
@@ -262,4 +282,5 @@ function wire() {
       refreshBadges();
     });
   });
+  showAutoTopLines();
 }
