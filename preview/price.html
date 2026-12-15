@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Price preview</title>
+<link rel="stylesheet" href="https://raw.githack.com/StuartChipango/AllSeazons/22a2ee0/assets/css/base.css">
+<link rel="stylesheet" href="https://raw.githack.com/StuartChipango/AllSeazons/22a2ee0/assets/css/staff.css">
+<style>body{padding:16px;background:#faf6ef} .note{font:14px sans-serif;color:#6b6475;margin:10px 0} .saved{font:600 14px sans-serif;color:#2a7a3a;min-height:20px}</style></head>
+<body>
+<article class="rcard" style="max-width:420px"><div class="body">
+<div class="mini">
+  <div class="field price-field"><span>Price</span>
+    <div class="price-step">
+      <button type="button" data-step="-10" aria-label="K10 less">▼ 10</button>
+      <label class="price-box"><b>K</b><input type="number" data-f="price" inputmode="numeric" min="0" step="10" value="120" aria-label="Price in kwacha"></label>
+      <button type="button" data-step="10" aria-label="K10 more">▲ 10</button>
+    </div></div>
+  <label class="field"><span>Type</span><select><option>Building sets</option></select></label>
+  <label class="field"><span>Age</span><select><option>3-5</option></select></label>
+  <label class="field"><span>How many</span><input type="number" value="1"></label>
+</div>
+<p class="saved" id="saved"></p>
+</div></article>
+<script>
+const priceIn=document.querySelector('[data-f="price"]');let saved=120,timer;
+const savePrice=()=>{clearTimeout(timer);const v=parseInt(priceIn.value,10);if(!(v>0)){priceIn.value=saved;return;}if(v!==saved){saved=v;document.getElementById('saved').textContent='Saved K'+v;}};
+priceIn.addEventListener('focus',()=>priceIn.select());priceIn.addEventListener('change',savePrice);
+priceIn.addEventListener('keydown',e=>{if(e.key==='Enter')priceIn.blur();});
+document.querySelectorAll('[data-step]').forEach(b=>b.addEventListener('click',()=>{const now=parseInt(priceIn.value,10)||saved;const s=Number(b.dataset.step);const next=s>0?Math.floor(now/10)*10+10:Math.ceil(now/10)*10-10;priceIn.value=Math.max(10,next);clearTimeout(timer);timer=setTimeout(savePrice,700);}));
+</script></body></html>
