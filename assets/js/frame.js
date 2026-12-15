@@ -919,7 +919,7 @@ export function guessFocus(image) {
       }
       centres = sum.map((s, j) => (s[3] ? [s[0] / s[3], s[1] / s[3], s[2] / s[3]] : centres[j]));
     }
-    const LIMIT = 52 ** 2;
+    const LIMIT = 40 ** 2;
     const fg = new Uint8Array(cw * ch);
     for (let y = 0; y < ch; y++) {
       for (let x = 0; x < cw; x++) {
@@ -938,13 +938,13 @@ export function guessFocus(image) {
         if (!fg[y * cw + x]) continue;
         let n = 0;
         for (let yy = -1; yy <= 1; yy++) for (let xx = -1; xx <= 1; xx++) n += fg[(y + yy) * cw + x + xx];
-        if (n >= 7) { cols[x]++; rows[y]++; total++; }
+        if (n >= 5) { cols[x]++; rows[y]++; total++; }
       }
     }
     if (total < cw * ch * 0.03) return fallback;
-    // Ignore what is left of stray bits: trim 2% of the toy's pixels each side.
+    // Ignore what is left of stray bits: trim 0.5% of the toy's pixels each side.
     const span = (counts) => {
-      const cut = total * 0.02;
+      const cut = total * 0.005;
       let acc = 0;
       let lo = 0;
       for (let i = 0; i < counts.length; i++) { acc += counts[i]; if (acc > cut) { lo = i; break; } }
@@ -953,7 +953,7 @@ export function guessFocus(image) {
       for (let i = counts.length - 1; i >= 0; i--) { acc += counts[i]; if (acc > cut) { hi = i; break; } }
       return [lo / counts.length, (hi + 1) / counts.length];
     };
-    const pad = 0.04;
+    const pad = 0.05;
     const [l, r] = span(cols);
     const [t, b] = span(rows);
     const box = [Math.max(0, l - pad), Math.max(0, t - pad), Math.min(1, r + pad), Math.min(1, b + pad)];
