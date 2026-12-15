@@ -17,6 +17,37 @@ export async function show(main) {
   // the photo was going up) go last, so real toys come first.
   toys = data.sort((a, b) => halfMade(a) - halfMade(b));
   render();
+  redrawChecked();
+}
+
+// Claude checks toys waiting here and fixes their details straight in the
+// database (ai_labels.claude_check keeps what it changed). The branded picture
+// is drawn in the browser, so a toy whose name, top line or group changed is
+// redrawn here once, the first time the page is opened after the check.
+async function redrawChecked() {
+  for (const t of toys.filter((x) => x.ai_labels?.claude_check?.redraw && x.raw_path)) {
+    if (!root) return;
+    const el = root.querySelector(`.rcard[data-id="${t.id}"]`);
+    el?.querySelector('.pic')?.insertAdjacentHTML('beforeend', '<div class="working">Redrawing…</div>');
+    try {
+      const check = { ...t.ai_labels.claude_check, redraw: false };
+      Object.assign(t, await reframe(t, { ai_labels: { ...t.ai_labels, claude_check: check } }));
+    } catch (e) {
+      toast(`${t.name}: ${friendlyError(e)}`, true);
+    }
+    if (el && root?.contains(el)) {
+      el.outerHTML = card(t);
+      wire();
+    }
+  }
+}
+
+// What Claude changed, e.g. "Name was Blue Toy Truck. Price was K30."
+function checkNote(t) {
+  const c = t.ai_labels?.claude_check;
+  if (!c) return '';
+  const was = (c.changes || []).map((x) => `${esc(x.label)} was ${esc(String(x.was ?? '—'))}`).join('. ');
+  return `<div class="checked"><b>Checked by Claude.</b> ${was ? `${was}.` : 'Nothing needed changing.'}${c.note ? ` <span class="flag">${esc(c.note)}</span>` : ''}</div>`;
 }
 
 export function leave() { root = null; }
@@ -38,6 +69,7 @@ function card(t) {
       <div class="body">
         ${t.image_path ? '' : '<label class="btn soft small">Add a photo<input type="file" accept="image/*" data-f="photo" hidden></label>'}
         ${flag ? `<div class="flag">${flag}</div>` : ''}
+        ${checkNote(t)}
         ${ai.error && t.raw_path ? '<button class="btn soft small" data-act="ai">Try AI again</button>' : ''}
         <label><span class="lbl">Name</span><input type="text" class="nm-input" data-f="name" value="${esc(t.name)}" maxlength="40"></label>
         ${seg('audience', t.audience, [['boys', 'Boys'], ['girls', 'Girls'], ['neutral', 'Neutral']])}
