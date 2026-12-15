@@ -1,0 +1,392 @@
+// The toy photo upload queue. Picked photos are saved on this phone first
+// (IndexedDB), so nothing is lost if the app closes, the phone sleeps or the
+// connection drops. The app then works through them one by one while it is
+// open, on any page, and carries on by itself the next time it opens.
+//
+// A phone cannot run this work with the app fully closed: naming and the
+// framed pictures are made inside the app. Closing it only pauses the queue.
+
+import { supabase, friendlyError } from '../db.js';
+import { loadBitmap, toJpeg } from '../frame.js';
+import { kwacha } from '../lib.js';
+
+const DB = 'as-uploads';
+const STORE = 'jobs';
+// How alike two photos must be to count as the same toy from another angle.
+const SAME_TOY = 0.9;
+// One photo at a time on a phone, so big camera photos do not run it out of memory.
+const PARALLEL = globalThis.matchMedia?.('(pointer: coarse)').matches ? 1 : 2;
+// A step that takes longer than this is given up and tried again. Saving
+// and naming one photo normally takes well under a minute.
+// (Tests make these shorter through globalThis.AS_UPLOAD_TIMES.)
+const T = { photo: 3 * 60 * 1000, video: 15 * 60 * 1000, model: 90 * 1000, wait: [15000, 60000], ...globalThis.AS_UPLOAD_TIMES };
+const PHOTO_LIMIT = T.photo;
+const VIDEO_LIMIT = T.video;
+const MODEL_LIMIT = T.model;
+const TRIES = 3;
+const WAIT = T.wait;
+// Finished rows stay on the list for two days (their photos are removed
+// from the phone straight away).
+const KEEP_DONE = 2 * 24 * 3600 * 1000;
+
+export const events = new EventTarget();
+let jobs = [];
+let ready = null;
+let running = 0;
+let started = false;
+let intake = null; // { done, total } while photos are being saved on the phone
+
+// ---------- IndexedDB ----------
+let dbp = null;
+function db() {
+  dbp ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return dbp;
+}
+async function tx(mode, fn) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const t = d.transaction(STORE, mode);
+    const req = fn(t.objectStore(STORE));
+    t.oncomplete = () => resolve(req.result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error('Could not save on this phone'));
+  });
+}
+const put = (rec) => tx('readwrite', (s) => s.put(rec));
+const del = (id) => tx('readwrite', (s) => s.delete(id));
+const getRec = (id) => tx('readonly', (s) => s.get(id));
+const allRecs = () => tx('readonly', (s) => s.getAll());
+
+// The list keeps everything but the photo itself (that stays on disk).
+const light = ({ blob, cut, plate, ...rest }) => rest;
+const uuid = () => crypto.randomUUID?.() || ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, (c) =>
+  (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16));
+
+function changed() {
+  jobs.sort((a, b) => a.seq - b.seq);
+  events.dispatchEvent(new Event('change'));
+  pill();
+}
+async function save(job, patch) {
+  Object.assign(job, patch);
+  const rec = await getRec(job.id);
+  if (rec) await put({ ...rec, ...patch });
+  changed();
+}
+
+function load() {
+  ready ??= allRecs().then(async (recs) => {
+    const now = Date.now();
+    jobs = [];
+    for (const r of recs) {
+      if (r.state === 'done' && now - (r.doneAt || 0) > KEEP_DONE) { await del(r.id); continue; }
+      // A photo that was being worked on when the app closed starts again.
+      if (r.state === 'working') { r.state = 'waiting'; r.step = 'Carrying on'; await put(r); }
+      jobs.push(light(r));
+    }
+    changed();
+  }).catch((e) => { console.error('upload queue', e); ready = null; throw e; });
+  return ready;
+}
+
+// ---------- Public ----------
+export function list() { return jobs; }
+export function saving() { return intake; }
+export function counts() {
+  const c = { total: jobs.length, done: 0, waiting: 0, working: 0, error: 0 };
+  for (const j of jobs) c[j.state] = (c[j.state] || 0) + 1;
+  c.left = c.waiting + c.working;
+  return c;
+}
+
+// Start the queue once the staff member is signed in.
+export async function start() {
+  if (started) return;
+  started = true;
+  try { await load(); } catch { started = false; return; }
+  addEventListener('online', pump);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { pump(); keepAwake(); }
+  });
+  pump();
+}
+
+// files: picked photos and videos. extra: { options, labels, extras, group }
+// labels: Map of file key -> labels from a Claude pack; extras: Map of
+// "<key>-cut.png" / "<key>-plate.jpg" -> Blob.
+export async function add(files, { options, labels = new Map(), extras = new Map(), group = false, keyOf }) {
+  await load();
+  navigator.storage?.persist?.().catch(() => {});
+  const batch = uuid();
+  const base = Date.now() * 1000;
+  // Quick-camera shots arrive one at a time: a shot taken soon after the
+  // last one may still be another angle of the same toy.
+  const last = jobs.filter((j) => !j.video).at(-1);
+  let prevId = group && last?.group && Date.now() - last.addedAt < 120000 ? last.id : null;
+  intake = { done: 0, total: files.length };
+  changed();
+  let failed = 0;
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    const video = file.type.startsWith('video/') || /\.(mp4|mov|webm|3gp)$/i.test(file.name);
+    const key = keyOf(file.name);
+    const rec = {
+      id: uuid(),
+      batch,
+      seq: base + i,
+      name: file.name,
+      type: file.type || (video ? 'video/mp4' : 'image/jpeg'),
+      video,
+      group: !!group,
+      prevId,
+      options: { ...options, labels: labels.get(key) || null },
+      toyId: video ? null : uuid(),
+      state: 'waiting',
+      step: 'Saved on this phone',
+      attempts: 0,
+      addedAt: Date.now(),
+    };
+    try {
+      // Read one photo at a time, so 75 big photos never sit in memory together.
+      const buf = await file.arrayBuffer();
+      rec.blob = new Blob([buf], { type: rec.type });
+      rec.cut = extras.get(`${key}-cut.png`) || null;
+      rec.plate = extras.get(`${key}-plate.jpg`) || null;
+      await put(rec);
+      jobs.push(light(rec));
+      prevId = rec.id;
+    } catch (e) {
+      failed++;
+      console.error('could not keep', file.name, e);
+      const bad = { ...light(rec), state: 'error', step: 'Could not save it on this phone. Pick it again.', error: friendlyError(e) };
+      jobs.push(bad);
+      put(bad).catch(() => {});
+    }
+    intake = { done: i + 1, total: files.length, failed };
+    changed();
+  }
+  intake = null;
+  changed();
+  pump();
+  return { saved: files.length - failed, failed };
+}
+
+export async function retry(id) {
+  await load();
+  const targets = id ? jobs.filter((j) => j.id === id) : jobs.filter((j) => j.state === 'error');
+  for (const j of targets) {
+    const rec = await getRec(j.id);
+    if (!rec?.blob) continue; // nothing left to send: pick the photo again
+    await save(j, { state: 'waiting', step: 'Trying again', attempts: 0, error: null, notBefore: 0 });
+  }
+  pump();
+}
+
+// Take a photo off the list. A half-made toy it left in Review goes too.
+export async function remove(id) {
+  const j = jobs.find((x) => x.id === id);
+  if (!j || j.state === 'working') return;
+  if (j.state !== 'done' && j.toyId) {
+    const { data } = await supabase.from('toys').select('id, raw_path, image_path, name').eq('id', j.toyId).maybeSingle();
+    if (data && !data.image_path) {
+      await supabase.from('toys').delete().eq('id', j.toyId);
+      if (data.raw_path) supabase.storage.from('raw').remove([data.raw_path]).catch(() => {});
+    }
+  }
+  jobs = jobs.filter((x) => x.id !== id);
+  await del(id);
+  changed();
+}
+
+export async function clearDone() {
+  for (const j of jobs.filter((x) => x.state === 'done')) await del(j.id);
+  jobs = jobs.filter((x) => x.state !== 'done');
+  changed();
+}
+
+// ---------- The worker ----------
+const settled = (j) => !j || ['done', 'error'].includes(j.state);
+
+// Only one copy of the app works on the queue (a second tab just watches).
+// 'none': not asked yet, 'asking': waiting for the other copy, 'mine'.
+let lock = navigator.locks ? 'none' : 'mine';
+export function pump() {
+  if (!started || !jobs.length) return;
+  if (lock === 'none') {
+    lock = 'asking';
+    navigator.locks.request('as-toy-uploads', () => new Promise(() => { lock = 'mine'; next(); }))
+      .catch(() => { lock = 'mine'; next(); });
+    return;
+  }
+  next();
+}
+
+function next() {
+  if (lock !== 'mine' || !navigator.onLine) return;
+  const now = Date.now();
+  while (running < PARALLEL) {
+    const job = jobs.find((j) => {
+      if (j.state !== 'waiting' || (j.notBefore || 0) > now) return false;
+      const prev = j.prevId && jobs.find((p) => p.id === j.prevId);
+      return settled(prev) || !(j.video || j.group);
+    });
+    if (!job) break;
+    running++;
+    keepAwake();
+    attempt(job).finally(() => { running--; next(); idle(); });
+  }
+  // Wake up for a photo that is waiting a little before trying again.
+  const later = jobs.filter((j) => j.state === 'waiting' && j.notBefore > now).map((j) => j.notBefore);
+  if (later.length && !next.timer) {
+    next.timer = setTimeout(() => { next.timer = null; next(); }, Math.max(1000, Math.min(...later) - now));
+  }
+}
+
+function idle() {
+  if (running || jobs.some((j) => j.state === 'waiting')) return;
+  wake?.release?.().catch(() => {});
+  wake = null;
+}
+
+function timeout(ms, what) {
+  let t;
+  const p = new Promise((_, reject) => { t = setTimeout(() => reject(new Error(`${what} took too long`)), ms); });
+  p.clear = () => clearTimeout(t);
+  return p;
+}
+
+async function attempt(job) {
+  const attempts = (job.attempts || 0) + 1;
+  await save(job, { state: 'working', step: attempts > 1 ? `Trying again (${attempts} of ${TRIES})` : 'Starting', attempts });
+  const limit = timeout(job.video ? VIDEO_LIMIT : PHOTO_LIMIT, 'This photo');
+  try {
+    const rec = await getRec(job.id);
+    if (!rec?.blob) throw Object.assign(new Error('The photo is no longer on this phone. Pick it again.'), { final: true });
+    const result = await Promise.race([work(job, rec), limit]);
+    await save(job, { state: 'done', doneAt: Date.now(), error: null, ...result });
+    // The toy is safe online now: free the space on the phone.
+    const kept = await getRec(job.id);
+    if (kept) await put(light(kept));
+  } catch (e) {
+    console.error('upload', job.name, e);
+    const msg = friendlyError(e);
+    if (e.final || attempts >= TRIES) {
+      await save(job, { state: 'error', step: 'Failed: ' + msg, error: msg });
+    } else {
+      await save(job, { state: 'waiting', step: `Will try again: ${msg}`, error: msg, notBefore: Date.now() + WAIT[attempts - 1] });
+    }
+  } finally {
+    limit.clear();
+  }
+}
+
+const step = (job) => (s) => { job.step = s; changed(); };
+
+async function work(job, rec) {
+  const photos = await import('./photos.js');
+  const file = new File([rec.blob], job.name, { type: job.type });
+  const prev = job.prevId ? jobs.find((p) => p.id === job.prevId) : null;
+  const ownerToy = async () => {
+    if (!prev?.ownerId) return null;
+    const { data } = await supabase.from('toys').select('*').eq('id', prev.ownerId).maybeSingle();
+    return data;
+  };
+
+  if (job.video) {
+    const owner = await ownerToy();
+    if (!owner) throw Object.assign(new Error('Add a photo of the toy before its video.'), { final: true });
+    step(job)('Uploading video…');
+    const toy = await photos.addMedia(owner, [file], job.id);
+    return { ownerId: toy.id, toyName: toy.name, toyCode: toy.code, step: `Video added to ${toy.name}` };
+  }
+
+  // A small picture for this list, made once.
+  if (!job.thumb) {
+    try {
+      const bmp = await loadBitmap(file);
+      const small = await toJpeg(bmp, 120, 0.7);
+      bmp.close?.();
+      const thumb = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(small); });
+      await save(job, { thumb });
+    } catch { /* the list just shows a number */ }
+  }
+
+  let vector = job.vector || null;
+  if (job.group && !vector) {
+    step(job)('Checking for other angles…');
+    const limit = timeout(MODEL_LIMIT, 'Loading the photo matcher');
+    // If the matcher cannot load in time, the photo just becomes its own toy.
+    vector = await Promise.race([(async () => {
+      const { imageVector } = await import('./recognise.js');
+      const bmp = await loadBitmap(file);
+      const small = await toJpeg(bmp, 512, 0.85);
+      bmp.close?.();
+      return imageVector(small, (s) => step(job)(s + '…'));
+    })(), limit]).catch(() => null).finally(() => limit.clear());
+    if (vector) await save(job, { vector: Array.from(vector) });
+  }
+  if (job.group && vector && prev && !prev.video && prev.vector && prev.ownerId) {
+    const { similarity } = await import('./recognise.js');
+    if (similarity(vector, prev.vector) >= SAME_TOY) {
+      const owner = await ownerToy();
+      if (owner) {
+        const toy = await photos.addMedia(owner, [file], job.id);
+        return { ownerId: toy.id, toyName: toy.name, toyCode: toy.code, toyThumb: toy.thumb_path, toyId: null, step: `Another angle of ${toy.name}` };
+      }
+    }
+  }
+
+  if (/\.heic$/i.test(job.name) && !job.type.includes('jpeg')) {
+    throw Object.assign(new Error('iPhone HEIC photo: export it as JPEG (or pick it with the phone, which converts it).'), { final: true });
+  }
+  const { toy, aiError } = await photos.addToyFromPhoto(file, {
+    ...job.options,
+    toyId: job.toyId,
+    vector: vector || undefined,
+    cutout: rec.cut || null,
+    plate: rec.plate || null,
+  }, (s) => step(job)(s + '…'));
+  return {
+    ownerId: toy.id,
+    toyName: toy.name,
+    toyCode: toy.code,
+    toyThumb: toy.thumb_path,
+    step: aiError ? `Ready to review. AI could not name it: ${aiError}` : `Ready to review · ${kwacha(toy.price)}`,
+  };
+}
+
+// ---------- Keep the screen on while uploading ----------
+let wake = null;
+async function keepAwake() {
+  if (wake || document.visibilityState !== 'visible' || !navigator.wakeLock) return;
+  if (!running && !jobs.some((j) => j.state === 'waiting')) return;
+  try {
+    wake = await navigator.wakeLock.request('screen');
+    wake.addEventListener('release', () => { wake = null; });
+  } catch { wake = null; }
+}
+
+// ---------- A small "Uploading toys" pill on every page ----------
+function pill() {
+  if (typeof document === 'undefined') return;
+  let el = document.getElementById('uploadPill');
+  const c = counts();
+  const show = (c.left || c.error || intake) && !location.hash.startsWith('#upload');
+  if (!show) { el?.remove(); return; }
+  if (!el) {
+    el = document.createElement('a');
+    el.id = 'uploadPill';
+    el.className = 'upload-pill';
+    el.href = '#upload';
+    document.body.append(el);
+  }
+  el.classList.toggle('bad', !c.left && !!c.error && !intake);
+  el.textContent = intake ? `Saving photos ${intake.done} of ${intake.total}`
+    : c.left ? `Uploading toys: ${c.done} of ${c.total} done` : `${c.error} photo${c.error === 1 ? '' : 's'} failed. Tap to see`;
+}
+if (typeof addEventListener === 'function') addEventListener('hashchange', pill);

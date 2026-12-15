@@ -1,27 +1,26 @@
 import { esc, kwacha, parseCsv, packLabels, labelKey } from '../lib.js';
 import { readZip } from '../unzip.js';
 import { friendlyError } from '../db.js';
-import { shared, refreshBadges } from './app.js';
-import { $, $$, seg, keepFiles } from './ui.js';
+import { shared } from './app.js';
+import { imageUrl } from '../db.js';
+import { $, $$, seg, confirmBox } from './ui.js';
 import { openCamera, cameraSupported } from './camera.js';
-import { addToyFromPhoto, addMedia, namingMode, setNamingMode } from './photos.js';
+import { namingMode, setNamingMode } from './photos.js';
 import { prefs, setPref } from './prefs.js';
-import { loadBitmap, toJpeg } from '../frame.js';
+import * as queue from './upload-queue.js';
 
-const opts = { price: null, audience: '', condition: '', box_id: '', group: 'on' };
-// How alike two photos must be to count as the same toy from another angle.
-const SAME_TOY = 0.9;
-const jobs = [];
-let running = 0;
+// Kept on the window, because this page's file is loaded fresh each visit.
+const opts = (window.__snapOpts ??= { price: null, audience: '', condition: '', box_id: '', group: 'on' });
 let root = null;
-// One photo at a time on a phone, so big camera photos do not run it out of memory.
-const PARALLEL = window.matchMedia?.('(pointer: coarse)').matches ? 1 : 2;
 let notice = null;
 let moreOpen = false;
+const onChange = () => { if (root) renderList(); };
 
 export async function show(main) {
   root = main;
   if (opts.price === null) opts.price = shared.tiers[0] ?? 50;
+  queue.events.addEventListener('change', onChange);
+  queue.start();
   render();
   // Photos picked from the + menu.
   if (shared.pendingFiles) {
@@ -45,6 +44,7 @@ function startCamera() {
 }
 
 export function leave() {
+  queue.events.removeEventListener('change', onChange);
   root?.classList.remove('page-snap');
   root?.removeAttribute('ondragover');
   if (root) root.ondragover = root.ondragleave = root.ondrop = null;
@@ -57,9 +57,7 @@ const GALLERY = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" str
 function render() {
   if (!root) return;
   root.classList.add('page-snap');
-  const done = jobs.filter((j) => j.state === 'done').length;
   const pics = prefs();
-  const named = jobs.filter((j) => j.state === 'done' && j.toy && !/^Unnamed/i.test(j.toy.name)).length;
   root.innerHTML = `
     <div class="page-head"><a class="back" href="#home" aria-label="Back">‹</a><h1>Snap new toys</h1></div>
 
@@ -69,20 +67,7 @@ function render() {
       <label class="chip" style="gap:4px">Other K<input type="number" min="1" id="otherPrice" style="width:72px;min-height:28px;padding:2px 6px;border-width:1.5px" value="${shared.tiers.includes(opts.price) ? '' : opts.price}"></label>
     </div>
 
-    <section class="snap-card" aria-live="polite">
-      <h2>${jobs.length ? `${done} of ${jobs.length} ready` : 'Ready when you are'}</h2>
-      <p>${jobs.length ? (done < jobs.length ? 'Keep going! Each toy gets its name while you take the next one.' : `${named} named. Check them in Review.`) : 'Tap the orange button. One photo per toy, or a few angles in a row.'}</p>
-      <img class="mascot" src="../assets/img/mascots/auty.webp" alt="" width="76" height="100" loading="lazy" decoding="async">
-    </section>
-    ${notice ? `<p class="${notice.bad ? 'st bad' : 'st ok'}" role="status">${esc(notice.text)}</p>` : ''}
-
-    ${jobs.length ? `<ul class="queue">${jobs.map((j) => `
-      <li>
-        ${j.video ? '<span class="vid-thumb" aria-hidden="true">▶</span>' : `<img src="${esc(j.thumb)}" alt="">`}
-        <div><div class="nm">${esc(j.toy?.name || (j.state === 'done' ? j.file.name : 'Naming…'))}</div>
-          <div class="st ${j.state === 'done' ? 'ok' : j.state === 'error' ? 'bad' : ''}">${esc(j.step)}</div></div>
-        <div>${j.toy ? `<span class="pill">${esc(j.toy.code)}</span>` : ''}</div>
-      </li>`).join('')}</ul>` : ''}
+    <div id="queueArea">${listHtml()}</div>
 
     <details class="more-box" id="moreOpts" ${moreOpen ? 'open' : ''}><summary>More options</summary>
       <div class="card-box opts">
@@ -123,13 +108,73 @@ function render() {
       <label class="gal" aria-label="Pick from gallery">${GALLERY}<input type="file" id="files" accept="image/*,video/*" multiple hidden></label>
       <button type="button" class="shoot" id="shootBtn" aria-label="Take photo"><span>${CAMERA}</span></button>
       <input type="file" id="camera" accept="image/*" capture="environment" hidden>
-      <a class="btn" id="reviewGo" href="#review">Review${done ? ' ' + done : ''}</a>
+      <a class="btn" id="reviewGo" href="#review">Review</a>
     </div>
   `;
   wire();
 }
 
+function summary() {
+  const c = queue.counts();
+  const saving = queue.saving();
+  if (saving) return { h: `Saving ${saving.done} of ${saving.total} on this phone`, p: 'Keep the app open a moment. Once saved, nothing is lost even if the app closes.' };
+  if (!c.total) return { h: 'Ready when you are', p: 'Tap the orange button. One photo per toy, or a few angles in a row.' };
+  if (c.left) return { h: `${c.done} of ${c.total} uploaded`, p: 'All saved on this phone. Uploading carries on while the app is open, on any page. If you close it, it picks up next time.' };
+  if (c.error) return { h: `${c.done} uploaded, ${c.error} failed`, p: 'The failed photos are still on this phone. Tap Try again.' };
+  return { h: `All ${c.done} uploaded`, p: 'Check them in Review.' };
+}
+
+function rowHtml(j, n) {
+  const pic = j.toyThumb ? imageUrl(j.toyThumb) : j.thumb || '';
+  const icon = j.video ? '<span class="vid-thumb" aria-hidden="true">▶</span>'
+    : pic ? `<img src="${esc(pic)}" alt="" loading="lazy">` : `<span class="vid-thumb num" aria-hidden="true">${n}</span>`;
+  const cls = j.state === 'done' ? 'ok' : j.state === 'error' ? 'bad' : '';
+  const actions = j.state === 'error'
+    ? `<button type="button" class="btn soft small" data-retry="${esc(j.id)}">Try again</button> <button type="button" class="btn ghost small" data-remove="${esc(j.id)}" aria-label="Remove ${esc(j.name)}">×</button>`
+    : j.toyCode ? `<span class="pill">${esc(j.toyCode)}</span>` : '';
+  return `<li data-job="${esc(j.id)}">${icon}
+    <div><div class="nm">${esc(j.toyName || j.name)}</div><div class="st ${cls}">${esc(j.step || '')}</div></div>
+    <div>${actions}</div></li>`;
+}
+
+function listHtml() {
+  const s = summary();
+  const c = queue.counts();
+  // Failed first, then the one being worked on, then waiting, then done; newest batch on top.
+  const order = { error: 0, working: 1, waiting: 2, done: 3 };
+  const rows = queue.list().map((j, i) => [j, i + 1]).sort((x, y) => order[x[0].state] - order[y[0].state] || y[0].seq - x[0].seq);
+  const shown = rows.slice(0, 120);
+  return `
+    <section class="snap-card" aria-live="polite">
+      <h2>${esc(s.h)}</h2>
+      <p>${esc(s.p)}</p>
+      <img class="mascot" src="../assets/img/mascots/auty.webp" alt="" width="76" height="100" loading="lazy" decoding="async">
+    </section>
+    ${notice ? `<p class="${notice.bad ? 'st bad' : 'st ok'}" role="status">${esc(notice.text)}</p>` : ''}
+    ${c.error > 1 ? '<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn soft small" data-retry="">Try all failed again</button></div>' : ''}
+    ${shown.length ? `<ul class="queue">${shown.map(([j, n]) => rowHtml(j, n)).join('')}</ul>` : ''}
+    ${rows.length > shown.length ? `<p class="st">and ${rows.length - shown.length} more…</p>` : ''}
+    ${c.done ? '<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn ghost small" id="clearDone">Clear finished from this list</button></div>' : ''}`;
+}
+
+function renderList() {
+  const area = root && $('#queueArea', root);
+  if (!area) return;
+  area.innerHTML = listHtml();
+  wireList();
+}
+
+function wireList() {
+  $$('[data-retry]', root).forEach((b) => b.onclick = () => queue.retry(b.dataset.retry || null));
+  $$('[data-remove]', root).forEach((b) => b.onclick = async () => {
+    if (await confirmBox("Take this photo off the list? It stays in your phone's gallery.", { ok: 'Remove' })) queue.remove(b.dataset.remove);
+  });
+  const clear = $('#clearDone', root);
+  if (clear) clear.onclick = () => queue.clearDone();
+}
+
 function wire() {
+  wireList();
   $$('[data-opt="price"]', root).forEach((b) => b.onclick = () => { opts.price = Number(b.dataset.value); render(); });
   $('#otherPrice', root).onchange = (e) => { const v = parseInt(e.target.value, 10); if (v > 0) { opts.price = v; render(); } };
   $$('[data-seg]', root).forEach((b) => b.onclick = () => {
@@ -145,7 +190,7 @@ function wire() {
   $('#boxSel', root).onchange = (e) => { opts.box_id = e.target.value; };
   const drop = $('#drop', root);
   for (const id of ['#files', '#camera', '#folder', '#pack']) {
-    $(id, root).onchange = async (e) => addFiles(await keepFiles(e.target.files));
+    $(id, root).onchange = (e) => { const list = [...e.target.files]; e.target.value = ''; addFiles(list); };
   }
   root.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
   root.ondragleave = () => drop.classList.remove('over');
@@ -190,95 +235,18 @@ async function addFiles(list) {
     notice = { bad: !!missing, text: `${files.length - missing} photo${files.length - missing === 1 ? '' : 's'} named by Claude.`
       + (missing ? ` ${missing} had no line in labels.csv and will be named by the AI or left as "Unnamed toy".` : '') };
   }
-  // Each job knows the one before it in this batch: a video, and (when
-  // grouping) a photo, waits for it and may join the same toy.
-  let prev = null;
-  for (const file of files) {
-    const video = isVideo(file);
-    const job = {
-      file,
-      video,
-      prev,
-      group: opts.group === 'on' && !labels.size,
-      thumb: video ? '' : URL.createObjectURL(file),
-      state: 'waiting',
-      step: 'Waiting',
-      options: {
-        ...opts,
-        touchUp: prefs().touchUp,
-        labels: labels.get(labelKey(file.name)) || null,
-        cutout: extras.get(`${labelKey(file.name)}-cut.png`) || null,
-        plate: extras.get(`${labelKey(file.name)}-plate.jpg`) || null,
-      },
-    };
-    jobs.unshift(job);
-    prev = job;
-  }
-  render();
-  pump();
-}
-
-function pump() {
-  while (running < PARALLEL) {
-    const settled = (j) => !j || ['done', 'error'].includes(j.state);
-    const job = [...jobs].reverse().find((j) => j.state === 'waiting' && (settled(j.prev) || !(j.video || j.group)));
-    if (!job) break;
-    running++;
-    job.state = 'working';
-    run(job).finally(() => { running--; pump(); });
-  }
-}
-
-async function run(job) {
+  renderList();
   try {
-    if (job.video) {
-      const owner = job.prev?.owner;
-      if (!owner?.toy) throw new Error('Add a photo of the toy before its video.');
-      job.step = 'Uploading video…';
-      render();
-      owner.toy = await addMedia(owner.toy, [job.file]);
-      job.owner = owner;
-      job.state = 'done';
-      job.step = `Video added to ${owner.toy.name}`;
-      render();
-      return;
-    }
-    if (job.group) {
-      job.step = 'Checking for other angles…';
-      render();
-      const { imageVector, similarity } = await import('./recognise.js');
-      // If the recogniser cannot load, the photo just becomes its own toy.
-      // A photo the recogniser cannot read just becomes its own toy.
-      job.vector = await (async () => {
-        const bmp = await loadBitmap(job.file);
-        const small = await toJpeg(bmp, 512, 0.85);
-        bmp.close?.();
-        return imageVector(small, (s) => { job.step = s + '…'; render(); });
-      })().catch(() => null);
-      const before = job.prev && !job.prev.video ? job.prev : null;
-      const owner = before?.owner;
-      if (owner?.toy && job.vector && before.vector && similarity(job.vector, before.vector) >= SAME_TOY) {
-        owner.toy = await addMedia(owner.toy, [job.file]);
-        job.owner = owner;
-        job.state = 'done';
-        job.step = `Another angle of ${owner.toy.name}`;
-        render();
-        return;
-      }
-      if (job.vector) job.options = { ...job.options, vector: job.vector };
-    }
-    if (/\.heic$/i.test(job.file.name) && !job.file.type.includes('jpeg')) {
-      throw new Error('iPhone HEIC photo: export it as JPEG (or pick it with the phone, which converts it).');
-    }
-    const { toy, aiError } = await addToyFromPhoto(job.file, job.options, (s) => { job.step = s + '…'; render(); });
-    job.toy = toy;
-    job.owner = { toy };
-    job.state = 'done';
-    job.step = aiError ? `Ready to review. AI could not name it: ${aiError}` : `Ready to review · ${kwacha(toy.price)}`;
+    const { failed } = await queue.add(files, {
+      options: { price: opts.price, audience: opts.audience, condition: opts.condition, box_id: opts.box_id, touchUp: prefs().touchUp },
+      labels,
+      extras,
+      group: opts.group === 'on' && !labels.size,
+      keyOf: labelKey,
+    });
+    if (failed) notice = { bad: true, text: `${failed} photo${failed === 1 ? '' : 's'} could not be saved on this phone. Pick them again.` };
   } catch (e) {
-    job.state = 'error';
-    job.step = 'Failed: ' + friendlyError(e);
+    notice = { bad: true, text: 'Could not save the photos on this phone: ' + friendlyError(e) };
   }
-  render();
-  refreshBadges();
+  renderList();
 }

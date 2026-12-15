@@ -63,7 +63,7 @@ test('photos become framed toys waiting for review', async () => {
   await staff.goto(`${h.url}/staff/#upload`);
   await staff.getByRole('button', { name: 'K70', exact: true }).click();
   await staff.setInputFiles('#files', [photo('toy1.jpg'), photo('toy2.jpg'), photo('toy3.jpg')]);
-  await staff.getByText('3 of 3 ready').waitFor({ timeout: 30000 });
+  await staff.getByText(/All \d+ uploaded/).waitFor({ timeout: 30000 });
   await shot(staff, '01-upload');
   await staff.click('#reviewGo');
   await staff.locator('.rcard').first().waitFor();
@@ -342,7 +342,7 @@ test('a Claude pack adds named toys without the AI', async () => {
   await staff.getByRole('button', { name: 'K50', exact: true }).click();
   await staff.setInputFiles('#pack', [fileURLToPath(new URL('./fixtures/claude-pack.zip', import.meta.url))]);
   await staff.getByText('2 photos named by Claude.').waitFor();
-  await staff.getByText('2 of 2 ready').waitFor({ timeout: 30000 });
+  await staff.getByText(/All \d+ uploaded/).waitFor({ timeout: 30000 });
   await shot(staff, '11-pack');
   await staff.goto(`${h.url}/staff/#review`);
   const pony = staff.locator('.rcard', { has: staff.locator('[data-f=name][value="Pink Pony Stable"]') });
@@ -648,7 +648,7 @@ test('on a phone: bottom tabs, the + sheet, a shop sale and a WhatsApp order', a
   const picker = await chooser;
   assert.equal(await picker.element().getAttribute('capture'), 'environment');
   await picker.setFiles(photo('toy3.jpg'));
-  await phone.getByText(/1 of 1 ready/).waitFor({ timeout: 30000 });
+  await phone.getByText(/All \d+ uploaded/).waitFor({ timeout: 30000 });
 
   // The quick camera inside the app, chosen under More options.
   await phone.locator('#moreOpts summary').click();
@@ -667,7 +667,7 @@ test('on a phone: bottom tabs, the + sheet, a shop sale and a WhatsApp order', a
   await phone.getByRole('button', { name: 'Done' }).click();
   await phone.locator('.cam').waitFor({ state: 'detached' });
   await phone.locator('.queue li').first().waitFor();
-  await phone.getByText(/2 of 2 ready/).waitFor({ timeout: 30000 });
+  await phone.getByText(/All \d+ uploaded/).waitFor({ timeout: 30000 });
   await phone.locator('.shutter').waitFor();
   assert.equal(await phone.locator('.side').isVisible(), false, 'the shutter bar replaces the tabs');
   await shot(phone, '34-phone-snap');

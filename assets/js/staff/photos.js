@@ -159,18 +159,41 @@ export async function addToyFromPhoto(file, options, onStep = () => {}) {
   const image = options.touchUp ? touchUp(full, RAW_MAX) : shrinkTo(full, RAW_MAX);
   const raw = await toJpeg(image, RAW_MAX, RAW_QUALITY);
 
-  const { data: toy, error } = await supabase.from('toys').insert({
-    status: 'review',
-    price: options.labels?.price || options.price,
-    box_id: options.box_id || null,
-    name: 'New toy',
-  }).select().single();
-  if (error) throw error;
+  // The upload queue picks the toy's id up front, so trying a photo again
+  // carries on with the same toy instead of making a second one.
+  const row = { status: 'review', price: options.labels?.price || options.price, box_id: options.box_id || null, name: 'New toy' };
+  let toy;
+  if (options.toyId) {
+    const found = await supabase.from('toys').select().eq('id', options.toyId).maybeSingle();
+    if (found.error) throw found.error;
+    toy = found.data;
+    // An earlier try already finished it.
+    if (toy?.image_path) return { toy, aiError: '' };
+    if (!toy) {
+      const made = await supabase.from('toys').insert({ id: options.toyId, ...row }).select().single();
+      if (made.error) throw made.error;
+      toy = made.data;
+    }
+  } else {
+    const made = await supabase.from('toys').insert(row).select().single();
+    if (made.error) throw made.error;
+    toy = made.data;
+  }
 
+  let rawSaved = !!toy.raw_path;
   try {
     const rawPath = `${toy.id}.jpg`;
-    const up = await supabase.storage.from('raw').upload(rawPath, raw, { contentType: 'image/jpeg', upsert: true });
-    if (up.error) throw up.error;
+    if (!rawSaved) {
+      onStep('Uploading photo');
+      const up = await supabase.storage.from('raw').upload(rawPath, raw, { contentType: 'image/jpeg', upsert: true });
+      if (up.error) throw up.error;
+      // The photo is safe online now: if anything after this fails, the
+      // next try (or Review) starts from it instead of losing it.
+      if (options.toyId) {
+        const { error: rawError } = await supabase.from('toys').update({ raw_path: rawPath }).eq('id', toy.id);
+        if (!rawError) rawSaved = true;
+      }
+    }
     const src = { image, cutout: null, plate: null };
     if (options.cutout && options.plate) {
       const [a, b] = await Promise.all([
@@ -187,7 +210,13 @@ export async function addToyFromPhoto(file, options, onStep = () => {}) {
     if (!labels) {
       onStep('Naming the toy');
       try {
-        labels = await nameToy(image, onStep, options.vector);
+        // The naming model can be slow to load on a weak connection: after
+        // two minutes the toy goes to Review unnamed instead of waiting.
+        let t;
+        labels = await Promise.race([
+          nameToy(image, onStep, options.vector),
+          new Promise((_, reject) => { t = setTimeout(() => reject(new Error('naming took too long')), 120000); }),
+        ]).finally(() => clearTimeout(t));
       } catch (e) {
         aiError = e.message;
       }
@@ -223,8 +252,9 @@ export async function addToyFromPhoto(file, options, onStep = () => {}) {
     remember(toy.id, src);
     return { toy: saved, aiError };
   } catch (e) {
-    // Don't leave a half-made toy behind.
-    await supabase.from('toys').delete().eq('id', toy.id);
+    // Don't leave a half-made toy behind, unless the queue will try it
+    // again from the photo that is already online.
+    if (!(options.toyId && rawSaved)) await supabase.from('toys').delete().eq('id', toy.id);
     throw e;
   }
 }
@@ -280,21 +310,24 @@ export async function setFraming(toy, framing) {
 // More photos (made smaller) and videos of a toy, kept in toys.media as
 // [{ path, type: 'image' | 'video' }]. The first photo stays the main one.
 const VIDEO_MAX = 50 * 1024 * 1024;
-export async function addMedia(toy, files) {
+// key (from the upload queue) gives the file a fixed name, so trying again
+// replaces it instead of adding the same photo twice.
+export async function addMedia(toy, files, key = null) {
   const added = [];
   for (const file of files) {
     const isVideo = file.type.startsWith('video/') || /\.(mp4|mov|webm|3gp)$/i.test(file.name);
     if (isVideo && file.size > VIDEO_MAX) throw new Error(`${file.name} is over 50 MB. Record a shorter video or send it smaller.`);
     const blob = isVideo ? file : await toJpeg(await loadBitmap(file), 1600, 0.86);
     const ext = isVideo ? (file.name.split('.').pop() || 'mp4').toLowerCase() : 'jpg';
-    const path = `${toy.id}/media-${Date.now()}-${added.length}.${ext}`;
+    const path = key ? `${toy.id}/media-${key}-${added.length}.${ext}` : `${toy.id}/media-${Date.now()}-${added.length}.${ext}`;
     const { error } = await supabase.storage.from('toys').upload(path, blob, {
-      contentType: isVideo ? file.type || 'video/mp4' : 'image/jpeg', cacheControl: '31536000',
+      contentType: isVideo ? file.type || 'video/mp4' : 'image/jpeg', cacheControl: '31536000', upsert: !!key,
     });
     if (error) throw error;
     added.push({ path, type: isVideo ? 'video' : 'image' });
   }
-  return saveMedia(toy, [...(toy.media || []), ...added]);
+  const have = new Set((toy.media || []).map((m) => m.path));
+  return saveMedia(toy, [...(toy.media || []), ...added.filter((m) => !have.has(m.path))]);
 }
 
 export async function removeMedia(toy, path) {

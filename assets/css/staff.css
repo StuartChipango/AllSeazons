@@ -594,3 +594,10 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .till-sums p { display: flex; justify-content: space-between; margin: 2px 0; color: var(--ink-2); }
 .till-sums p.off { color: #1f7a3a; font-weight: 600; }
 .rc-caption { white-space: pre-line; margin-top: 10px; }
+
+/* Toy uploads carrying on while another page is open. */
+.upload-pill { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 40;
+  background: var(--blue-strong, #2b6cb0); color: #fff; font-weight: 800; font-size: 14px; text-decoration: none;
+  padding: 8px 14px; border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: var(--pop-sm); white-space: nowrap; }
+.upload-pill.bad { background: var(--bad, #c53030); }
+.queue .vid-thumb.num { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 12px; border: 2px solid var(--ink); font-weight: 800; background: var(--cream, #fff8ee); }

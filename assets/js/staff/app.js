@@ -1,5 +1,6 @@
 import { supabase, configured, friendlyError } from '../db.js';
-import { $, $$, toast, closePanel, keepFiles } from './ui.js';
+import { $, $$, toast, closePanel } from './ui.js';
+import * as uploads from './upload-queue.js';
 import { startWorker, playChaChing } from './alerts.js';
 
 // Shared lookups every page uses, loaded once after sign-in.
@@ -154,7 +155,16 @@ async function showApp() {
   supabase.rpc('release_expired_holds').then(() => {}, () => {});
   route().finally(hideSplash);
   startWorker();
+  // Toy photos saved on this phone carry on uploading, whatever page is open.
+  uploads.start();
 }
+
+// When a toy finishes uploading, update the Review count.
+let uploadsDone = 0;
+uploads.events.addEventListener('change', () => {
+  const n = uploads.counts().done;
+  if (n !== uploadsDone) { uploadsDone = n; refreshBadges(); }
+});
 
 // A sale alert arrived while the app is open: cha-ching, and refresh.
 const seenAlerts = new Set();
@@ -231,7 +241,7 @@ plus.addEventListener('click', (e) => {
 for (const id of ['#plusGallery']) {
   $(id).addEventListener('change', async (e) => {
     if (!e.target.files.length) return;
-    shared.pendingFiles = await keepFiles(e.target.files);
+    shared.pendingFiles = [...e.target.files];
     plus.close();
     if (location.hash === '#upload') route(); else location.hash = '#upload';
   });
