@@ -14,9 +14,58 @@ const toys = [
   ['Wooden Shape Sorter', 120, null, 'toy1.jpg'], ['Teddy Bear', 80, 60, 'toy2.jpg'], ['Monster Truck', 100, null, 'toy3.jpg'],
   ['Stacking Blocks', 70, null, 'toy1.jpg'], ['Barbie Camper', 150, null, 'toy2.jpg'],
 ].map(([name, price, sale_price, file], i) => ({ id: `t${i}`, code: `AS-${100 + i}`, name, price, sale_price, thumb: `../fixtures/photos/${file}`, file }));
+// My posts kept in memory for the preview (the real app keeps them in the
+// shop database). Add ?seed=1 to start with a few made-up saved posts.
+const store = new Map();
+const blobs = new Map();
+const library = {
+  async list() {
+    return [...store.values()].sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((p) => ({ ...p, thumb: URL.createObjectURL(blobs.get(p.thumb_path || p.images[0])) }));
+  },
+  async get(id) { return structuredClone(store.get(id)); },
+  async file(path) { return blobs.get(path); },
+  async url(path) { return URL.createObjectURL(blobs.get(path)); },
+  async save(rec, { files, thumb, uploads = [] }) {
+    const id = rec.id || crypto.randomUUID();
+    const sources = { ...(rec.sources || {}) };
+    for (const u of uploads) { const k = `${id}/src/${u.key}.${u.ext}`; blobs.set(k, u.blob); sources[u.key] = k; }
+    const images = files.map((f, i) => { const k = `${id}/page-${i + 1}`; blobs.set(k, f); return k; });
+    blobs.set(`${id}/thumb`, thumb);
+    const now = new Date().toISOString();
+    store.set(id, { ...rec, id, sources, images, thumb_path: `${id}/thumb`, page_count: files.length, created_at: store.get(id)?.created_at || rec.created_at || now, updated_at: now });
+    return { id, sources, images };
+  },
+  async remove(rec) { store.delete(rec.id); },
+};
+if (new URLSearchParams(location.search).has('seed')) {
+  const { loadStudioAssets, renderPage } = await import('../../assets/js/studio/render.js');
+  const { makePages } = await import('../../assets/js/studio/templates.js');
+  const imgs = await loadStudioAssets();
+  for (const t of toys) imgs.set(`toy:${t.id}`, await createImageBitmap(await (await fetch(`../fixtures/photos/${t.file}`)).blob()));
+  const pick = (n) => toys.slice(0, n).map((t) => ({ src: `toy:${t.id}`, name: t.name, now: `K${t.sale_price || t.price}`, old: '' }));
+  const base = { site: 'allseazons.shop', wa: '0762 750 240' };
+  const seeds = [
+    ['shop', { theme: 'shopblue', headline: 'Big smiles. Small prices.', line: 'Over 400 pre-loved toys in Lilayi, Lusaka', tag: 'Pre-loved toy shop', big: 'K20', over: 'from', toys: pick(4) }, '2026-12-16T09:30:00Z'],
+    ['news', { theme: 'christmas', headline: 'Christmas toys from K20', line: 'Over 400 pre-loved toys in Lilayi, Lusaka', toys: pick(4) }, '2026-12-16T08:10:00Z'],
+    ['deal', { theme: 'sale', headline: 'Special deals', line: 'This week only', big: '20%', small: 'OFF', toys: pick(2) }, '2026-12-12T15:00:00Z'],
+    ['holiday', { theme: 'newyear', headline: 'Happy New Year!', line: 'From all of us at All Seazons Play', toys: [] }, '2026-11-28T11:00:00Z'],
+    ['ask', { theme: 'pink', kind: 'question', headline: 'Question time!', text: 'What was your favourite toy when you were little?', cta: 'Answer in the comments 👇', toys: [] }, '2026-11-20T11:00:00Z'],
+  ];
+  for (const [family, opts, at] of seeds) {
+    const pages = makePages(family, { ...opts, ...base });
+    const files = [];
+    for (const p of pages) files.push(await new Promise((r) => renderPage(p, imgs, 1080).toBlob(r, 'image/jpeg', 0.9)));
+    const thumb = await new Promise((r) => renderPage(pages[0], imgs, 480).toBlob(r, 'image/jpeg', 0.85));
+    await library.save({ family, theme: opts.theme, title: opts.headline, created_at: at,
+      design: { v: 1, pages, opts: { ...opts, toys: undefined }, toys: opts.toys.map((t) => ({ src: t.src, name: t.name, id: t.src.slice(4) })) }, sources: {} }, { files, thumb });
+  }
+}
 await mount(document.getElementById('main'), {
   loadToys: async () => toys,
+  loadToysById: async (ids) => toys.filter((t) => ids.includes(t.id)),
   toyImage: async (t) => (await fetch(`../fixtures/photos/${t.file}`)).blob(),
+  library,
   settings: { whatsapp_number: '260762750240' },
 });
 document.body.dataset.ready = '1';

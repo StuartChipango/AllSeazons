@@ -624,3 +624,19 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .dups .dup-toy img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; border: 2px solid var(--ink); }
 .dups .dup-toy .row-actions { justify-content: flex-start; gap: 6px; }
 .dups .dup-why { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+
+/* My posts: saved posts from the post maker */
+.st-myposts { display: grid; gap: 2px; margin-bottom: 14px; text-align: center; }
+.st-myposts small { font: 600 13px var(--body); color: var(--muted); }
+.st-new { background: var(--orange); }
+.mp-month { margin: 14px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.mp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.mp-card { display: grid; align-content: start; gap: 2px; padding: 0 0 8px; border: 2.5px solid var(--ink); border-radius: 16px; background: #fff; overflow: hidden; text-align: left; cursor: pointer; font: inherit; color: var(--ink); }
+.mp-card img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; border-bottom: 2px solid var(--ink); background: #f4eef1; }
+.mp-card b { padding: 6px 8px 0; font: 600 15px/1.2 var(--display); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mp-card small { padding: 0 8px; font-size: 12px; color: var(--muted); }
+.mp-big { display: grid; gap: 10px; margin: 10px 0 14px; }
+.mp-big img { width: 100%; border-radius: 14px; border: 2.5px solid var(--ink); display: block; }
+.mp-empty { padding: 28px 18px; border: 2.5px dashed var(--ink); border-radius: 22px; background: #fff; text-align: center; }
+.mp-empty b { font: 600 20px var(--display); }
+.mp-delete { margin-top: 10px; }

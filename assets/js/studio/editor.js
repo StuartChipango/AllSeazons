@@ -7,14 +7,17 @@
 //   loadToys(): Promise<toys>        toys in the shop, for picking
 //   toyImage(toy): Promise<Blob>     the best photo of a toy
 //   settings: { whatsapp_number }    the shop settings
+//   loadToysById(ids): Promise<toys> toys whatever their status, to reopen saved posts
+//   library                          My posts storage (see ../staff/studio.js), optional
 // }
 import { esc, kwacha, effectivePrice } from '../lib.js';
 import { searchToys, wireSearchBox } from '../search.js';
 import { loadBitmap, canvasBlob } from '../frame.js';
 import { makeZip } from '../unzip.js';
-import { toast, openPanel, closePanel, busy } from '../staff/ui.js';
+import { toast, openPanel, closePanel, busy, confirmBox } from '../staff/ui.js';
 import { S, THEMES, MASCOTS, FONT_LABELS, mascotOk, pickMascot, loadStudioAssets, drawPage, renderPage, photoPlacement } from './render.js';
 import { FAMILIES, ASK_KINDS, DEAL_DEFAULT, NEWS_DEFAULT, SHOP_DEFAULT, makePages, caption, uid } from './templates.js';
+import { show as showMyPosts } from './my-posts.js';
 
 // Kept while the app is open, so leaving the page and coming back keeps the post.
 const st = {
@@ -27,6 +30,13 @@ const st = {
   sel: null,
   dragMode: 'inside',
   undo: [],
+  // My posts: the saved post being changed (null = a new one), its phone
+  // photos already in storage, its pictures, and whether there are changes
+  // not yet saved.
+  postId: null,
+  sources: {},
+  savedImages: [],
+  unsaved: false,
 };
 const images = new Map();
 let root = null;
@@ -71,6 +81,7 @@ function render() {
   if (!root) return;
   if (st.view === 'edit' && st.pages.length) return renderEdit();
   if (st.view === 'setup' && st.family) return renderSetup();
+  if (st.view === 'library' && deps.library) return renderLibrary();
   renderPick();
 }
 
@@ -89,6 +100,7 @@ function renderPick() {
     <div class="page-head"><h1>Make a post</h1></div>
     <p class="lead">Pick what you want to post. Everything can be changed after: words, colours, where things sit.</p>
     ${st.pages.length ? `<button class="btn block st-continue" data-continue>Carry on with your ${st.pages.length === 1 ? 'post' : `${st.pages.length} posts`}</button>` : ''}
+    ${deps.library ? `<button class="btn block ghost st-myposts" data-myposts>My posts<small>Download, change or copy posts you made before</small></button>` : ''}
     <div class="opts-list st-families">
       ${Object.entries(FAMILIES).map(([k, f]) => `
         <button type="button" class="opt" data-family="${k}" style="--c:${FAMILY_LOOK[k].bg};color:${FAMILY_LOOK[k].fg}">
@@ -98,6 +110,7 @@ function renderPick() {
     </div>
     <p class="hint st-foot">For one toy in its blue or pink frame, use Stock, then Social media pack.</p>`;
   root.querySelector('[data-continue]')?.addEventListener('click', () => { st.view = 'edit'; render(); });
+  root.querySelector('[data-myposts]')?.addEventListener('click', () => { st.view = 'library'; render(); });
   root.querySelectorAll('[data-family]').forEach((b) => b.addEventListener('click', () => startSetup(b.dataset.family)));
 }
 
@@ -107,6 +120,7 @@ function startSetup(family) {
   const t = THEMES[theme];
   st.family = family;
   st.toys = [];
+  newPost();
   st.opts = {
     theme,
     headline: family === 'holiday' ? t.headline : family === 'deal' ? DEAL_DEFAULT.headline : family === 'news' ? NEWS_DEFAULT.headline : family === 'shop' ? SHOP_DEFAULT.headline : ASK_KINDS.question.headline,
@@ -371,6 +385,7 @@ let raf = 0;
 let thumbTimer = 0;
 
 function pushUndo() {
+  st.unsaved = true;
   st.undo.push(JSON.stringify({ pages: st.pages, cur: st.cur }));
   if (st.undo.length > 40) st.undo.shift();
   const u = $('[data-undo]');
@@ -889,6 +904,7 @@ function openSave() {
     busy(btn, true, 'Making pictures…');
     try {
       const files = await exportPages(list);
+      if (list === st.pages) keepPost(files);
       if (how === 'share') {
         await copy();
         if (navigator.canShare({ files })) {
@@ -915,4 +931,150 @@ function openSave() {
   body.querySelector('[data-share]')?.addEventListener('click', (e) => run(e.currentTarget, st.pages, 'share'));
   body.querySelector('[data-all]').addEventListener('click', (e) => run(e.currentTarget, st.pages, 'save'));
   body.querySelector('[data-one]')?.addEventListener('click', (e) => run(e.currentTarget, [page()], 'save'));
+}
+
+// ---------- My posts ----------
+
+function newPost() {
+  st.postId = null;
+  st.sources = {};
+  st.savedImages = [];
+  st.unsaved = false;
+}
+
+function renderLibrary() {
+  showMyPosts(root, {
+    library: deps.library,
+    onBack: () => { st.view = 'pick'; render(); },
+    onOpen: openSaved,
+  });
+}
+
+const keysUsed = () => new Set([...st.pages.flatMap((p) => p.layers.map((l) => l.src)), ...st.toys.map((t) => t.src)].filter(Boolean));
+
+// A phone photo as a file to keep: PNG when it has see-through parts
+// (a cutout), JPEG otherwise.
+async function sourceFile(img) {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  g.drawImage(img, 0, 0);
+  const t = document.createElement('canvas');
+  t.width = t.height = 24;
+  const tg = t.getContext('2d');
+  tg.drawImage(img, 0, 0, 24, 24);
+  const d = tg.getImageData(0, 0, 24, 24).data;
+  let alpha = false;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 250) { alpha = true; break; }
+  const blob = alpha
+    ? await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not keep a photo.'))), 'image/png'))
+    : await canvasBlob(c, 0.92);
+  c.width = c.height = 1;
+  return { blob, ext: alpha ? 'png' : 'jpg' };
+}
+
+// Every saved or shared post goes into My posts with its design, so it can
+// be downloaded, changed or copied later. Runs after the pictures are made;
+// a failure here never stops the save or share itself.
+let keeping = Promise.resolve();
+function keepPost(files) {
+  if (!deps.library || !files.length) return;
+  const snapshot = {
+    id: st.postId,
+    family: st.family || 'news',
+    pages: JSON.parse(JSON.stringify(st.pages)),
+    opts: st.opts ? JSON.parse(JSON.stringify(st.opts)) : null,
+    toys: st.toys.map(({ raw, thumb, ...t }) => ({ ...t, id: raw?.id || null, thumb: thumb && !thumb.startsWith('blob:') ? thumb : null })),
+    keys: keysUsed(),
+  };
+  keeping = keeping.then(async () => {
+    try {
+      const uploads = [];
+      for (const key of snapshot.keys) {
+        if (!key.startsWith('file:') || st.sources[key] || !images.get(key)) continue;
+        uploads.push({ key, ...(await sourceFile(images.get(key))) });
+      }
+      const tc = renderPage(snapshot.pages[0], images, 480);
+      const thumb = await canvasBlob(tc, 0.85);
+      tc.width = tc.height = 1;
+      const words = (role) => snapshot.pages.map((p) => p.layers.find((l) => l.kind === 'text' && l.text && (!role || l.role === role))?.text).find(Boolean);
+      const title = words('headline') || snapshot.opts?.headline || words() || '';
+      const saved = await deps.library.save({
+        id: snapshot.id,
+        family: snapshot.family,
+        theme: snapshot.pages[0]?.theme || snapshot.opts?.theme || null,
+        title: String(title).replace(/\s+/g, ' ').trim().slice(0, 120),
+        design: { v: 1, pages: snapshot.pages, opts: snapshot.opts, toys: snapshot.toys },
+        sources: st.sources,
+        toy_ids: [...new Set([...snapshot.keys].filter((k) => k.startsWith('toy:')).map((k) => k.slice(4)))],
+        quality: quality(),
+      }, { files, thumb, uploads, oldImages: st.savedImages });
+      st.postId = saved.id;
+      st.sources = saved.sources;
+      st.savedImages = saved.images;
+      st.unsaved = false;
+      toast(snapshot.id ? 'Changes kept in My posts' : 'Kept in My posts');
+    } catch (e) {
+      console.warn('my posts', e);
+      toast(`The picture is made, but it could not be kept in My posts: ${e.message || e}`, true);
+    }
+  });
+}
+
+// Open a saved post in the maker: to change it (the same post) or as a copy
+// (a new post, the saved one stays as it is).
+async function openSaved(item, asCopy) {
+  if (st.pages.length && st.unsaved && !(await confirmBox('The post you are making now has changes that are not saved. Open this one instead?', { ok: 'Open it' }))) return;
+  root.innerHTML = '<p class="lead">Opening the post…</p>';
+  try {
+    const rec = await deps.library.get(item.id);
+    const design = rec.design || {};
+    const keys = new Set([...(design.pages || []).flatMap((p) => p.layers.map((l) => l.src)), ...(design.toys || []).map((t) => t.src)].filter(Boolean));
+    const toyIds = [...keys].filter((k) => k.startsWith('toy:')).map((k) => k.slice(4));
+    let toys = [];
+    if (toyIds.length) {
+      stockCache = stockCache || await deps.loadToys().catch(() => null);
+      const have = new Map((stockCache || []).map((t) => [t.id, t]));
+      const missing = toyIds.filter((id) => !have.has(id));
+      if (missing.length && deps.loadToysById) (await deps.loadToysById(missing).catch(() => [])).forEach((t) => have.set(t.id, t));
+      toys = toyIds.map((id) => have.get(id)).filter(Boolean);
+    }
+    const lost = [];
+    await Promise.all([...keys].map(async (key) => {
+      if (images.has(key)) return;
+      try {
+        if (key.startsWith('toy:')) {
+          const t = toys.find((x) => x.id === key.slice(4));
+          if (!t) throw new Error('gone');
+          images.set(key, await loadBitmap(await deps.toyImage(t)));
+        } else if (key.startsWith('file:') && rec.sources?.[key]) {
+          images.set(key, await loadBitmap(await deps.library.file(rec.sources[key])));
+        }
+      } catch {
+        lost.push(key);
+      }
+    }));
+    st.family = rec.family;
+    st.opts = design.opts || null;
+    st.toys = (design.toys || []).map((t) => ({ ...t, raw: toys.find((x) => x.id === t.id) || undefined }));
+    st.pages = design.pages || [];
+    st.cur = 0;
+    st.sel = null;
+    st.undo = [];
+    st.postId = asCopy ? null : rec.id;
+    st.sources = asCopy ? {} : { ...(rec.sources || {}) };
+    st.savedImages = asCopy ? [] : [...(rec.images || [])];
+    st.unsaved = !!asCopy;
+    st.view = st.pages.length ? 'edit' : 'pick';
+    render();
+    if (lost.length) toast(`${lost.length === 1 ? 'One photo' : `${lost.length} photos`} could not be loaded. Tap the empty space to pick another.`, true);
+    else toast(asCopy ? 'A copy: save it to keep it as a new post' : 'Saving again updates this post in My posts');
+  } catch (e) {
+    st.view = 'library';
+    render();
+    toast(`The post could not be opened: ${e.message || e}`, true);
+  }
 }
