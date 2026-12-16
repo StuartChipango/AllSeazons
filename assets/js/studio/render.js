@@ -104,9 +104,11 @@ export function loadStudioAssets() {
       document.fonts.load('700 40px Fredoka').catch(() => {}),
       document.fonts.load('500 40px Fredoka').catch(() => {}),
       loadImage(img('logo.png')),
+      loadImage(img('pattern/mascots.png')).catch(() => null),
       ...Object.keys(MASCOTS).map((m) => loadImage(img(`mascots/${m}-big.png`))),
-    ]).then(([, , , logo, ...ms]) => {
+    ]).then(([, , , logo, pattern, ...ms]) => {
       const out = new Map([['logo', logo]]);
+      if (pattern) out.set('pattern:mascots', pattern);
       Object.keys(MASCOTS).forEach((m, i) => out.set(`mascot:${m}`, ms[i]));
       return out;
     });
@@ -222,12 +224,59 @@ function halftone(ctx, cx, cy, reach, color) {
   }
 }
 
+// Our mascots and little toys as white line art, repeated over the page.
+// Strongest at the edges, fading away towards the middle. tile is the
+// seamless pattern picture; size is how big one repeat is in grid units.
+const fadeMasks = new Map();
+function edgeFade(inner, outer) {
+  const key = `${inner}/${outer}`;
+  if (!fadeMasks.has(key)) {
+    const n = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = n;
+    const g = c.getContext('2d');
+    const d = g.createImageData(n, n);
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const x = Math.abs((i + 0.5) / n * 2 - 1);
+        const y = Math.abs((j + 0.5) / n * 2 - 1);
+        let t = (Math.cbrt(x ** 3 + y ** 3) - inner) / (outer - inner);
+        t = Math.min(1, Math.max(0, t));
+        d.data[(j * n + i) * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
+      }
+    }
+    g.putImageData(d, 0, 0);
+    fadeMasks.set(key, c);
+  }
+  return fadeMasks.get(key);
+}
+
+function mascotPattern(ctx, tile, { size = 540, opacity = 0.36, inner = 0.28, outer = 0.95 } = {}) {
+  if (!tile) return false;
+  const k = ctx.getTransform().a || 1;
+  const px = Math.round(S * k);
+  const c = document.createElement('canvas');
+  c.width = c.height = px;
+  const g = c.getContext('2d');
+  const step = size * k;
+  for (let y = 0; y < px; y += step) for (let x = 0; x < px; x += step) g.drawImage(tile, x, y, step, step);
+  g.globalCompositeOperation = 'destination-in';
+  g.imageSmoothingEnabled = true;
+  g.drawImage(edgeFade(inner, outer), 0, 0, px, px);
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.drawImage(c, 0, 0, S, S);
+  ctx.restore();
+  return true;
+}
+
 const DECOR = {
-  shopblue(ctx) {
+  shopblue(ctx, t, images) {
+    if (mascotPattern(ctx, images?.get('pattern:mascots'))) return;
     halftone(ctx, 1060, 40, 420, 'rgba(255,255,255,.13)');
     halftone(ctx, 0, 620, 300, 'rgba(255,255,255,.08)');
   },
-  shopberry(ctx) { DECOR.shopblue(ctx); },
+  shopberry(ctx, t, images) { DECOR.shopblue(ctx, t, images); },
   christmas(ctx, t) {
     const rand = seeded(7);
     ctx.fillStyle = 'rgba(255,255,255,.08)';
@@ -350,8 +399,8 @@ const DECOR = {
 };
 
 const bgCache = new Map();
-function background(themeId, px) {
-  const key = `${themeId}@${px}`;
+function background(themeId, px, images) {
+  const key = `${themeId}@${px}${images?.has('pattern:mascots') ? '+p' : ''}`;
   if (!bgCache.has(key)) {
     if (bgCache.size > 12) bgCache.clear();
     const t = THEMES[themeId] || THEMES.brand;
@@ -361,7 +410,7 @@ function background(themeId, px) {
     g.scale(px / S, px / S);
     g.fillStyle = t.bg;
     g.fillRect(0, 0, S, S);
-    DECOR[themeId]?.(g, t);
+    DECOR[themeId]?.(g, t, images);
     bgCache.set(key, c);
   }
   return bgCache.get(key);
@@ -721,7 +770,7 @@ function star4(ctx, x, y, r) {
 
 // Full-page decorations. They draw in page units from the top left and
 // can't be tapped (they return no size).
-function drawDeco(ctx, l, theme) {
+function drawDeco(ctx, l, theme, images) {
   ctx.save();
   ctx.translate(-l.x, -l.y);
   if (l.type === 'stage') {
@@ -739,6 +788,8 @@ function drawDeco(ctx, l, theme) {
     ctx.fillRect(0, 0, S, S);
   } else if (l.type === 'dots') {
     halftone(ctx, l.cx ?? 1060, l.cy ?? 40, l.r ?? 420, l.color || 'rgba(255,255,255,.14)');
+  } else if (l.type === 'pattern') {
+    mascotPattern(ctx, images?.get('pattern:mascots'), l);
   } else if (l.type === 'sparkles') {
     for (const [x, y, r, c] of l.spots || []) { ctx.fillStyle = c || theme.accent; star4(ctx, x, y, r); }
   }
@@ -754,7 +805,7 @@ export function drawPage(ctx, page, images, { px = S, selected = null, guides = 
   const theme = THEMES[page.theme] || THEMES.brand;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.drawImage(background(page.theme, px), 0, 0, px, px);
+  ctx.drawImage(background(page.theme, px, images), 0, 0, px, px);
   ctx.scale(k, k);
   const boxes = new Map();
   for (const l of page.layers) {
@@ -771,7 +822,7 @@ export function drawPage(ctx, page, images, { px = S, selected = null, guides = 
     else if (l.kind === 'badge') size = drawBadge(ctx, l, theme);
     else if (l.kind === 'price') size = drawPrice(ctx, l);
     else if (l.kind === 'cutout') size = drawCutout(ctx, l, images);
-    else if (l.kind === 'deco') size = drawDeco(ctx, l, theme);
+    else if (l.kind === 'deco') size = drawDeco(ctx, l, theme, images);
     ctx.restore();
     if (size) {
       const left = l.anchor === 'left' ? l.x : l.x - (size.w * s) / 2;
