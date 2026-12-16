@@ -1006,7 +1006,9 @@ function keepPost(files) {
       const tc = renderPage(snapshot.pages[0], images, 480);
       const thumb = await canvasBlob(tc, 0.85);
       tc.width = tc.height = 1;
-      const words = (role) => snapshot.pages.map((p) => p.layers.find((l) => l.kind === 'text' && l.text && (!role || l.role === role))?.text).find(Boolean);
+      // A headline can be split over two text parts ("Big smiles." and
+      // "Small prices."), so join every part with that role on the page.
+      const words = (role) => snapshot.pages.map((p) => p.layers.filter((l) => l.kind === 'text' && l.text && (!role || l.role === role)).slice(0, role ? 3 : 1).map((l) => l.text).join(' ')).find(Boolean);
       const title = words('headline') || snapshot.opts?.headline || words() || '';
       const saved = await deps.library.save({
         id: snapshot.id,

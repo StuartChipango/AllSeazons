@@ -627,6 +627,7 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 
 /* My posts: saved posts from the post maker */
 .st-myposts { display: grid; gap: 2px; margin-bottom: 14px; text-align: center; }
+.st-myposts, .st-myposts small { white-space: normal; }
 .st-myposts small { font: 600 13px var(--body); color: var(--muted); }
 .st-new { background: var(--orange); }
 .mp-month { margin: 14px 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
