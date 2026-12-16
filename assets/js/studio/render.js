@@ -224,34 +224,13 @@ function halftone(ctx, cx, cy, reach, color) {
   }
 }
 
-// Our mascots and little toys as white line art, repeated over the page.
-// Strongest at the edges, fading away towards the middle. tile is the
-// seamless pattern picture; size is how big one repeat is in grid units.
-const fadeMasks = new Map();
-function edgeFade(inner, outer) {
-  const key = `${inner}/${outer}`;
-  if (!fadeMasks.has(key)) {
-    const n = 128;
-    const c = document.createElement('canvas');
-    c.width = c.height = n;
-    const g = c.getContext('2d');
-    const d = g.createImageData(n, n);
-    for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++) {
-        const x = Math.abs((i + 0.5) / n * 2 - 1);
-        const y = Math.abs((j + 0.5) / n * 2 - 1);
-        let t = (Math.cbrt(x ** 3 + y ** 3) - inner) / (outer - inner);
-        t = Math.min(1, Math.max(0, t));
-        d.data[(j * n + i) * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
-      }
-    }
-    g.putImageData(d, 0, 0);
-    fadeMasks.set(key, c);
-  }
-  return fadeMasks.get(key);
-}
+// Our mascots and little toys as white line art. Like the old dots, it only
+// comes in softly at two corners (top right and bottom left) and fades away,
+// so the rest of the page stays clean. tile is the seamless pattern picture;
+// size is how big one repeat is in grid units. spots: [x, y, reach, strength].
+const PATTERN_SPOTS = [[1080, 0, 470, 0.24], [0, 640, 340, 0.16]];
 
-function mascotPattern(ctx, tile, { size = 540, opacity = 0.36, inner = 0.28, outer = 0.95 } = {}) {
+function mascotPattern(ctx, tile, { size = 540, spots = PATTERN_SPOTS } = {}) {
   if (!tile) return false;
   const k = ctx.getTransform().a || 1;
   const px = Math.round(S * k);
@@ -260,14 +239,36 @@ function mascotPattern(ctx, tile, { size = 540, opacity = 0.36, inner = 0.28, ou
   const g = c.getContext('2d');
   const step = size * k;
   for (let y = 0; y < px; y += step) for (let x = 0; x < px; x += step) g.drawImage(tile, x, y, step, step);
+  const m = document.createElement('canvas');
+  m.width = m.height = px;
+  const mg = m.getContext('2d');
+  mg.scale(k, k);
+  for (const [x, y, r, a] of spots) {
+    const fade = mg.createRadialGradient(x, y, 0, x, y, r);
+    fade.addColorStop(0, `rgba(0,0,0,${a})`);
+    fade.addColorStop(0.5, `rgba(0,0,0,${a * 0.55})`);
+    fade.addColorStop(1, 'rgba(0,0,0,0)');
+    mg.fillStyle = fade;
+    mg.fillRect(x - r, y - r, r * 2, r * 2);
+  }
   g.globalCompositeOperation = 'destination-in';
-  g.imageSmoothingEnabled = true;
-  g.drawImage(edgeFade(inner, outer), 0, 0, px, px);
-  ctx.save();
-  ctx.globalAlpha = opacity;
+  g.drawImage(m, 0, 0);
   ctx.drawImage(c, 0, 0, S, S);
-  ctx.restore();
   return true;
+}
+
+// A light, clean tint of a colour (same hue, brighter), for glows.
+function tint(hex, light = 0.8, alpha = 1) {
+  const n = parseInt(String(hex).replace('#', ''), 16);
+  let r = (n >> 16) / 255, gg = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), d = mx - mn;
+  let h = 0;
+  if (d) h = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4;
+  h *= 60;
+  const sat = Math.min(1, Math.max(0.55, d / (1 - Math.abs(mx + mn - 1) || 1)));
+  const C = (1 - Math.abs(2 * light - 1)) * sat, X = C * (1 - Math.abs(((h / 60) % 2) - 1)), m0 = light - C / 2;
+  const [a, bb, cc] = h < 60 ? [C, X, 0] : h < 120 ? [X, C, 0] : h < 180 ? [0, C, X] : h < 240 ? [0, X, C] : h < 300 ? [X, 0, C] : [C, 0, X];
+  return `rgba(${Math.round((a + m0) * 255)},${Math.round((bb + m0) * 255)},${Math.round((cc + m0) * 255)},${alpha})`;
 }
 
 const DECOR = {
@@ -782,8 +783,15 @@ function drawDeco(ctx, l, theme, images) {
     ctx.beginPath(); ctx.moveTo(0, top); ctx.bezierCurveTo(360, top, 700, top - rise, S, top - rise); ctx.lineTo(S, S); ctx.lineTo(0, S); ctx.closePath(); ctx.fill();
   } else if (l.type === 'spot') {
     const g = ctx.createRadialGradient(l.cx ?? 700, l.cy ?? 560, 0, l.cx ?? 700, l.cy ?? 560, l.r ?? 520);
-    g.addColorStop(0, l.color || 'rgba(255,255,255,.42)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
+    if (l.color) {
+      g.addColorStop(0, l.color);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+    } else {
+      // A lighter shade of the background colour itself, so it never looks grey.
+      g.addColorStop(0, tint(theme.bg, 0.8, 0.62));
+      g.addColorStop(0.55, tint(theme.bg, 0.8, 0.22));
+      g.addColorStop(1, tint(theme.bg, 0.8, 0));
+    }
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, S, S);
   } else if (l.type === 'dots') {
