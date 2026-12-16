@@ -37,6 +37,7 @@ const st = {
   sources: {},
   savedImages: [],
   unsaved: false,
+  postToken: 0,
 };
 const images = new Map();
 let root = null;
@@ -936,6 +937,7 @@ function openSave() {
 // ---------- My posts ----------
 
 function newPost() {
+  st.postToken += 1;
   st.postId = null;
   st.sources = {};
   st.savedImages = [];
@@ -983,6 +985,7 @@ let keeping = Promise.resolve();
 function keepPost(files) {
   if (!deps.library || !files.length) return;
   const snapshot = {
+    token: st.postToken,
     id: st.postId,
     family: st.family || 'news',
     pages: JSON.parse(JSON.stringify(st.pages)),
@@ -991,6 +994,9 @@ function keepPost(files) {
     keys: keysUsed(),
   };
   keeping = keeping.then(async () => {
+    // Saves run one after another; a later save of the same post updates the
+    // entry the first one made instead of adding a second.
+    if (snapshot.token === st.postToken) snapshot.id = st.postId;
     try {
       const uploads = [];
       for (const key of snapshot.keys) {
@@ -1012,10 +1018,12 @@ function keepPost(files) {
         toy_ids: [...new Set([...snapshot.keys].filter((k) => k.startsWith('toy:')).map((k) => k.slice(4)))],
         quality: quality(),
       }, { files, thumb, uploads, oldImages: st.savedImages });
-      st.postId = saved.id;
-      st.sources = saved.sources;
-      st.savedImages = saved.images;
-      st.unsaved = false;
+      if (snapshot.token === st.postToken) {
+        st.postId = saved.id;
+        st.sources = saved.sources;
+        st.savedImages = saved.images;
+        st.unsaved = false;
+      }
       toast(snapshot.id ? 'Changes kept in My posts' : 'Kept in My posts');
     } catch (e) {
       console.warn('my posts', e);
@@ -1064,6 +1072,7 @@ async function openSaved(item, asCopy) {
     st.cur = 0;
     st.sel = null;
     st.undo = [];
+    st.postToken += 1;
     st.postId = asCopy ? null : rec.id;
     st.sources = asCopy ? {} : { ...(rec.sources || {}) };
     st.savedImages = asCopy ? [] : [...(rec.images || [])];
