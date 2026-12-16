@@ -40,6 +40,14 @@ let intake = null; // { done, total } while photos are being saved on the phone
 // True while nobody is signed in on this phone (for example after signing
 // out on another device). Uploads wait, untouched, until someone signs in.
 let signedOut = false;
+// Photos the phone had no room to keep (or would not let the app copy):
+// they upload straight from the gallery while the app stays open.
+const inMemory = new Map(); // job id -> File, for this visit only
+const NO_ROOM_WAIT = 'No room to keep a copy on this phone, so keep the app open until it uploads.';
+const PICK_AGAIN = 'The app was closed before this photo uploaded. Pick it again (it is still in your gallery).';
+// A row whose photo is gone (not on this phone any more): picking the same
+// photo again simply takes its place.
+const photoGone = (j) => j.state === 'error' && (j.noPhoto || /Could not save it on this phone|no longer on this phone|Pick it again/i.test(j.step || ''));
 const SIGN_IN_WAIT = 'Waiting for you to sign in again. The photo is kept on this phone.';
 // A photo that failed only because the sign-in had ended (before this check
 // existed it showed "permission denied for table toys").
@@ -94,6 +102,12 @@ function load() {
     jobs = [];
     for (const r of recs) {
       if (r.state === 'done' && now - (r.doneAt || 0) > KEEP_DONE) { await del(r.id); continue; }
+      // "Already uploaded" notices go after two days too, freeing their photos.
+      if (r.state === 'dup' && now - (r.addedAt || 0) > KEEP_DONE) { await del(r.id); continue; }
+      // Kept only in memory and the app has closed since: pick it again.
+      if (r.memOnly && !r.blob && r.state !== 'done' && r.state !== 'dup') {
+        r.state = 'error'; r.step = PICK_AGAIN; r.noPhoto = true; await put(r).catch(() => {});
+      }
       // A photo that was being worked on when the app closed starts again.
       if (r.state === 'working') { r.state = 'waiting'; r.step = 'Carrying on'; await put(r); }
       jobs.push(light(r));
@@ -107,8 +121,11 @@ function load() {
 export function list() { return jobs; }
 export function saving() { return intake; }
 export function counts() {
-  const c = { total: jobs.length, done: 0, waiting: 0, working: 0, error: 0, dup: 0 };
-  for (const j of jobs) c[j.state] = (c[j.state] || 0) + 1;
+  const c = { total: jobs.length, done: 0, waiting: 0, working: 0, error: 0, dup: 0, memOnly: 0 };
+  for (const j of jobs) {
+    c[j.state] = (c[j.state] || 0) + 1;
+    if (j.memOnly && (j.state === 'waiting' || j.state === 'working')) c.memOnly++;
+  }
   c.left = c.waiting + c.working;
   return c;
 }
@@ -164,6 +181,9 @@ export async function add(files, { options, labels = new Map(), extras = new Map
   intake = { done: 0, total: files.length };
   changed();
   let failed = 0;
+  // Once the phone has said it is full, store smaller copies, and once even
+  // those do not fit, keep the rest in memory only (no copy on the phone).
+  let room = 'full-size';
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
     const video = file.type.startsWith('video/') || /\.(mp4|mov|webm|3gp)$/i.test(file.name);
@@ -191,8 +211,13 @@ export async function add(files, { options, labels = new Map(), extras = new Map
     };
     try {
       // Read one photo at a time, so 75 big photos never sit in memory together.
-      const buf = await file.arrayBuffer();
+      const buf = await readFile(file);
       rec.hash = await fingerprint(buf);
+      // Picked again after it could not be kept: this one takes its place.
+      for (const old of jobs.filter((j) => photoGone(j) && ((rec.hash && j.hash === rec.hash) || (j.name === rec.name && j.size === rec.size)))) {
+        jobs = jobs.filter((j) => j.id !== old.id);
+        await del(old.id).catch(() => {});
+      }
       const twin = sameFileInList(rec);
       if (twin) {
         rec.state = 'dup';
@@ -202,18 +227,22 @@ export async function add(files, { options, labels = new Map(), extras = new Map
           : twin.batch === batch ? `Picked twice: same photo as ${where}. Not uploaded again.`
           : `Already on this list as ${where} of an earlier pick. Not uploaded again.`;
       }
-      rec.blob = new Blob([buf], { type: rec.type });
       rec.cut = extras.get(`${key}-cut.png`) || null;
       rec.plate = extras.get(`${key}-plate.jpg`) || null;
-      await put(rec);
+      room = await keep(rec, file, buf, room);
       jobs.push(light(rec));
       prevId = rec.id;
     } catch (e) {
+      // The phone would not even let the app read it. Keep hold of the photo
+      // for this visit, so Try again can read it again.
       failed++;
       console.error('could not keep', file.name, e);
-      const bad = { ...light(rec), state: 'error', step: 'Could not save it on this phone. Pick it again.', error: friendlyError(e) };
+      inMemory.set(rec.id, file);
+      const bad = { ...light(rec), state: 'error', memOnly: true,
+        step: 'The phone would not let the app read this photo. Tap Try again.', error: friendlyError(e) };
       jobs.push(bad);
       put(bad).catch(() => {});
+      prevId = rec.id;
     }
     intake = { done: i + 1, total: files.length, failed };
     changed();
@@ -224,13 +253,58 @@ export async function add(files, { options, labels = new Map(), extras = new Map
   return { saved: files.length - failed, failed };
 }
 
+// Read a picked photo, with one more try: phones sometimes refuse a read
+// for a moment while a big batch is being copied out of the gallery.
+async function readFile(file) {
+  try { return await file.arrayBuffer(); } catch {
+    await new Promise((r) => setTimeout(r, 800));
+    return await file.arrayBuffer();
+  }
+}
+
+// Keep a copy of the photo on the phone. When the phone is full, keep a
+// smaller copy (the same size the shop stores anyway); when even that does
+// not fit, keep it in memory only and upload it while the app stays open.
+async function keep(rec, file, buf, room) {
+  if (room === 'full-size') {
+    try { await put({ ...rec, blob: new Blob([buf], { type: rec.type }) }); return room; } catch (e) {
+      // Usually "storage full", but phones word it in many ways.
+      console.warn('could not keep a full copy', rec.name, e);
+      room = rec.video ? 'memory' : 'smaller';
+    }
+  }
+  if (room === 'smaller') {
+    try {
+      const small = await toJpeg(await loadBitmap(new Blob([buf], { type: rec.type })), 2560, 0.92);
+      await put({ ...rec, blob: small, type: 'image/jpeg', smaller: true });
+      return room;
+    } catch (e) {
+      console.warn('no room for a smaller copy either', e);
+      room = 'memory';
+    }
+  }
+  inMemory.set(rec.id, file);
+  rec.memOnly = true;
+  rec.step = NO_ROOM_WAIT;
+  await put(rec).catch(() => {}); // just the row; if even that fails it lives in memory
+  return room;
+}
+
+// The photo to upload: the copy on the phone, or the gallery photo itself.
+async function photoOf(job) {
+  const rec = await getRec(job.id).catch(() => null);
+  if (rec?.blob) return rec;
+  const file = inMemory.get(job.id);
+  if (file) return { ...(rec || job), blob: file };
+  return null;
+}
+
 export async function retry(id) {
   await load();
   const targets = id ? jobs.filter((j) => j.id === id) : jobs.filter((j) => j.state === 'error');
   for (const j of targets) {
-    const rec = await getRec(j.id);
-    if (!rec?.blob) continue; // nothing left to send: pick the photo again
-    await save(j, { state: 'waiting', step: 'Trying again', attempts: 0, error: null, notBefore: 0 });
+    if (!(await photoOf(j))) continue; // nothing left to send: pick the photo again
+    await save(j, { state: 'waiting', step: j.memOnly ? NO_ROOM_WAIT : 'Trying again', attempts: 0, error: null, notBefore: 0 });
   }
   pump();
 }
@@ -240,8 +314,7 @@ export async function allowDup(id) {
   await load();
   const j = jobs.find((x) => x.id === id);
   if (!j || j.state !== 'dup') return;
-  const rec = await getRec(j.id);
-  if (!rec?.blob) return;
+  if (!(await photoOf(j))) return;
   await save(j, { state: 'waiting', step: 'Uploading anyway', allowDup: true, dupOf: null, attempts: 0, notBefore: 0 });
   pump();
 }
@@ -258,6 +331,7 @@ export async function remove(id) {
     }
   }
   jobs = jobs.filter((x) => x.id !== id);
+  inMemory.delete(id);
   await del(id);
   changed();
 }
@@ -331,11 +405,12 @@ async function attempt(job) {
   await save(job, { state: 'working', step: attempts > 1 ? `Trying again (${attempts} of ${TRIES})` : 'Starting', attempts });
   const limit = timeout(job.video ? VIDEO_LIMIT : PHOTO_LIMIT, 'This photo');
   try {
-    const rec = await getRec(job.id);
-    if (!rec?.blob) throw Object.assign(new Error('The photo is no longer on this phone. Pick it again.'), { final: true });
+    const rec = await photoOf(job);
+    if (!rec?.blob) throw Object.assign(new Error(PICK_AGAIN), { final: true, noPhoto: true });
     const result = await Promise.race([work(job, rec), limit]);
     await save(job, { state: 'done', doneAt: Date.now(), error: null, ...result });
     // The toy is safe online now: free the space on the phone.
+    inMemory.delete(job.id);
     const kept = await getRec(job.id);
     if (kept) await put(light(kept));
   } catch (e) {
@@ -349,7 +424,9 @@ async function attempt(job) {
     if (!(await haveSession())) { await waitForSignIn(job, attempts - 1); return; }
     console.error('upload', job.name, e);
     const msg = friendlyError(e);
-    if (e.final || attempts >= TRIES) {
+    if (e.noPhoto) {
+      await save(job, { state: 'error', step: PICK_AGAIN, error: msg, noPhoto: true });
+    } else if (e.final || attempts >= TRIES) {
       await save(job, { state: 'error', step: 'Failed: ' + msg, error: msg });
     } else {
       await save(job, { state: 'waiting', step: `Will try again: ${msg}`, error: msg, notBefore: Date.now() + WAIT[attempts - 1] });
@@ -460,7 +537,7 @@ async function fingerprint(buf) {
 }
 
 function sameFileInList(rec) {
-  return jobs.find((j) => j.id !== rec.id && !j.video && j.state !== 'dup'
+  return jobs.find((j) => j.id !== rec.id && !j.video && j.state !== 'dup' && !photoGone(j)
     && ((rec.hash && j.hash === rec.hash) || (j.name === rec.name && j.size != null && j.size === rec.size)));
 }
 

@@ -121,8 +121,9 @@ function summary() {
   const held = c.dup ? ` ${c.dup} already uploaded, held back.` : '';
   if (saving) return { h: `Saving ${saving.done} of ${saving.total} on this phone`, p: 'Keep the app open a moment. Once saved, nothing is lost even if the app closes.' };
   if (!c.total) return { h: 'Ready when you are', p: 'Tap the orange button. One photo per toy, or a few angles in a row.' };
+  if (c.left && c.memOnly) return { h: `${c.done} of ${real} uploaded`, p: `Your phone is short of space, so ${c.memOnly} photo${c.memOnly === 1 ? ' is' : 's are'} not saved on it. Keep the app open until they upload. If it closes, pick those again: they are still in your gallery.${held}` };
   if (c.left) return { h: `${c.done} of ${real} uploaded`, p: `Uploading in the order you picked them. All saved on this phone, so if the app closes it carries on next time.${held}` };
-  if (c.error) return { h: `${c.done} uploaded, ${c.error} failed`, p: `The failed photos are still on this phone. Tap Try again.${held}` };
+  if (c.error) return { h: `${c.done} uploaded, ${c.error} failed`, p: `Tap Try again. A photo that says "Pick it again" is still in your gallery: pick it again and it takes its old place, without uploading twice.${held}` };
   if (c.dup) return { h: `${c.done} uploaded, ${c.dup} held back`, p: 'These look already uploaded. Tap Upload anyway if one is really a different toy, or Skip.' };
   return { h: `All ${c.done} uploaded`, p: 'Check them in Review.' };
 }
