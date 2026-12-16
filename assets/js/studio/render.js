@@ -12,6 +12,11 @@
 //   sticker a mascot or the logo
 //   badge   a round sticker for a deal ("20%" over "OFF")
 //   price   old price crossed out next to the new one
+//   cutout  a toy with its background removed (a see-through PNG), drawn
+//           like a die-cut sticker: white edge and a soft shadow under it.
+//           A normal photo is shown as a round sticker instead.
+//   deco    a full-page decoration that can't be tapped: 'stage' (white
+//           curve along the bottom), 'spot' (soft light), 'dots', 'sparkles'
 // Every layer has x, y (its middle) and s (its size, 1 = normal).
 
 import { loadFrameFonts } from '../frame.js';
@@ -30,6 +35,10 @@ export const MASCOTS = {
 
 // Backgrounds. clash: the colour families a mascot must not sit on.
 export const THEMES = {
+  shopblue: { label: 'Shop window blue', bg: '#2f6f95', ink: '#ffffff', head: INK, glow: '#7fb2ca', accent: '#f9bb16', accentInk: INK, clash: ['blue'],
+    headline: 'Big smiles. Small prices.', line: 'Over 400 pre-loved toys in Lilayi, Lusaka', ribbon: 'All Seazons pick', emoji: '🧸' },
+  shopberry: { label: 'Shop window berry', bg: '#b8336a', ink: '#ffffff', head: INK, glow: '#f9ddea', accent: '#f9bb16', accentInk: INK, clash: [],
+    headline: 'Big smiles. Small prices.', line: 'Over 400 pre-loved toys in Lilayi, Lusaka', ribbon: 'All Seazons pick', emoji: '🧸' },
   christmas: { label: 'Christmas', bg: '#c8202f', ink: '#ffffff', head: INK, glow: '#f9bb16', accent: '#f9bb16', accentInk: INK, clash: ['orange'],
     headline: 'Merry Christmas', line: 'Toys for every stocking, from all of us at All Seazons', ribbon: 'Christmas gift idea', emoji: '🎄' },
   xmasgreen: { label: 'Christmas green', bg: '#17663a', ink: '#ffffff', head: INK, glow: '#e8343f', accent: '#e8343f', accentInk: '#ffffff', clash: ['green'],
@@ -202,7 +211,23 @@ function edgeSpots(rand, n, margin = 210) {
   return spots;
 }
 
+function halftone(ctx, cx, cy, reach, color) {
+  ctx.fillStyle = color;
+  for (let y = cy - reach; y <= cy + reach; y += 26) {
+    for (let x = cx - reach; x <= cx + reach; x += 26) {
+      const d = Math.hypot(x - cx, y - cy) / reach;
+      if (d >= 1) continue;
+      ctx.beginPath(); ctx.arc(x, y, 7 * (1 - d), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
 const DECOR = {
+  shopblue(ctx) {
+    halftone(ctx, 1060, 40, 420, 'rgba(255,255,255,.13)');
+    halftone(ctx, 0, 620, 300, 'rgba(255,255,255,.08)');
+  },
+  shopberry(ctx) { DECOR.shopblue(ctx); },
   christmas(ctx, t) {
     const rand = seeded(7);
     ctx.fillStyle = 'rgba(255,255,255,.08)';
@@ -423,6 +448,10 @@ function drawText(ctx, l, theme) {
   let bw = tw;
   let bh = th;
   const box = l.box;
+  if (l.anchor === 'left') {
+    const pad0 = box ? (box.pad ?? size * 0.45) : 0;
+    ctx.translate((tw + (box ? pad0 * 2.2 : 0)) / 2, 0);
+  }
   if (box) {
     const pad = box.pad ?? size * 0.45;
     bw = tw + pad * 2.2;
@@ -540,9 +569,15 @@ function drawBadge(ctx, l, theme) {
   ctx.textBaseline = 'middle';
   const big = String(l.big ?? '').trim();
   const small = String(l.small ?? '').trim();
+  const over = String(l.over ?? '').trim();
   const bigSize = fitSize(ctx, big, 'round', r * 0.78, r * 1.45);
   ctx.font = fontCss('round', bigSize);
-  ctx.fillText(big, 0, small ? -r * 0.12 : r * 0.02);
+  ctx.fillText(big, 0, small ? -r * 0.12 : over ? r * 0.16 : r * 0.02);
+  if (over) {
+    const os = fitSize(ctx, over, 'round', r * 0.34, r * 1.2);
+    ctx.font = fontCss('round', os);
+    ctx.fillText(over, 0, -r * 0.42);
+  }
   if (small) {
     const ss = fitSize(ctx, small, 'round', r * 0.34, r * 1.3);
     ctx.font = fontCss('round', ss);
@@ -585,6 +620,132 @@ function drawPrice(ctx, l) {
   return { w, h: h + 9 };
 }
 
+// ---------- shop window pieces ----------
+
+// Does this picture have see-through parts (a cutout) or not?
+const alphaCache = new WeakMap();
+function isCutout(img) {
+  if (alphaCache.has(img)) return alphaCache.get(img);
+  let out = false;
+  try {
+    const c = document.createElement('canvas');
+    c.width = c.height = 24;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0, 24, 24);
+    const d = g.getImageData(0, 0, 24, 24).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 200) { out = true; break; }
+  } catch { out = false; }
+  alphaCache.set(img, out);
+  return out;
+}
+
+// The toy's outline filled with one colour, for the sticker edge.
+const silCache = new WeakMap();
+function silhouette(img, color) {
+  const key = `${color}`;
+  const per = silCache.get(img) || new Map();
+  if (!per.has(key)) {
+    const [iw, ih] = dims(img);
+    const k = Math.min(1, 900 / Math.max(iw, ih));
+    const c = document.createElement('canvas');
+    c.width = Math.round(iw * k); c.height = Math.round(ih * k);
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'source-in';
+    g.fillStyle = color;
+    g.fillRect(0, 0, c.width, c.height);
+    per.set(key, c);
+    silCache.set(img, per);
+  }
+  return per.get(key);
+}
+
+function drawCutout(ctx, l, images) {
+  const img = l.src && images.get(l.src);
+  const h = l.h || 360;
+  if (!img) {
+    ctx.fillStyle = 'rgba(255,255,255,.25)';
+    rr(ctx, -h * 0.35, -h / 2, h * 0.7, h, 40); ctx.fill();
+    ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = fontCss('round', 34);
+    ctx.fillText(l.loading ? 'Loading…' : 'Add a toy', 0, 0);
+    return { w: h * 0.7, h };
+  }
+  const [iw, ih] = dims(img);
+  if (!isCutout(img)) {
+    // An ordinary photo: a round sticker with a white ring.
+    const r = h / 2;
+    ctx.save(); ctx.translate(0, 14); ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(26,20,36,.35)'; ctx.fill(); ctx.restore();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r - 14, 0, Math.PI * 2); ctx.clip();
+    const p = photoPlacement(l, img, 2 * r - 28, 2 * r - 28);
+    ctx.drawImage(img, p.dx, p.dy, p.dw, p.dh);
+    ctx.restore();
+    return { w: h, h: h + 14 };
+  }
+  const w = (h * iw) / ih;
+  ctx.save();
+  if (l.flip) ctx.scale(-1, 1);
+  // Soft shadow on the ground.
+  if (l.ground !== false) {
+    ctx.save();
+    ctx.filter = 'blur(14px)';
+    ctx.fillStyle = 'rgba(26,20,36,.38)';
+    ctx.beginPath(); ctx.ellipse(0, h / 2 - 6, w * 0.46, Math.max(14, h * 0.05), 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // Die-cut white edge.
+  const edge = l.edge ?? 10;
+  if (edge > 0) {
+    const sil = silhouette(img, l.edgeColor || '#ffffff');
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      ctx.drawImage(sil, -w / 2 + Math.cos(a) * edge, -h / 2 + Math.sin(a) * edge, w, h);
+    }
+  }
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  ctx.restore();
+  return { w: w + 2 * edge, h: h + 2 * edge };
+}
+
+function star4(ctx, x, y, r) {
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.quadraticCurveTo(x, y, x, y + r);
+  ctx.quadraticCurveTo(x, y, x - r, y);
+  ctx.quadraticCurveTo(x, y, x, y - r);
+  ctx.fill();
+}
+
+// Full-page decorations. They draw in page units from the top left and
+// can't be tapped (they return no size).
+function drawDeco(ctx, l, theme) {
+  ctx.save();
+  ctx.translate(-l.x, -l.y);
+  if (l.type === 'stage') {
+    const top = l.top ?? 860;
+    const rise = l.rise ?? 150;
+    ctx.fillStyle = INK;
+    ctx.beginPath(); ctx.moveTo(0, top + 14); ctx.bezierCurveTo(360, top + 14, 700, top - rise + 14, S, top - rise + 14); ctx.lineTo(S, S); ctx.lineTo(0, S); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = l.fill || '#ffffff';
+    ctx.beginPath(); ctx.moveTo(0, top); ctx.bezierCurveTo(360, top, 700, top - rise, S, top - rise); ctx.lineTo(S, S); ctx.lineTo(0, S); ctx.closePath(); ctx.fill();
+  } else if (l.type === 'spot') {
+    const g = ctx.createRadialGradient(l.cx ?? 700, l.cy ?? 560, 0, l.cx ?? 700, l.cy ?? 560, l.r ?? 520);
+    g.addColorStop(0, l.color || 'rgba(255,255,255,.42)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+  } else if (l.type === 'dots') {
+    halftone(ctx, l.cx ?? 1060, l.cy ?? 40, l.r ?? 420, l.color || 'rgba(255,255,255,.14)');
+  } else if (l.type === 'sparkles') {
+    for (const [x, y, r, c] of l.spots || []) { ctx.fillStyle = c || theme.accent; star4(ctx, x, y, r); }
+  }
+  ctx.restore();
+  return null;
+}
+
 // Draws one page. scale: pixels per grid unit. Returns each layer's box
 // (in grid units) for tapping. opts.selected draws a dashed outline round
 // that layer (only on screen, never in a saved picture).
@@ -609,8 +770,13 @@ export function drawPage(ctx, page, images, { px = S, selected = null, guides = 
     else if (l.kind === 'sticker') size = drawSticker(ctx, l, images);
     else if (l.kind === 'badge') size = drawBadge(ctx, l, theme);
     else if (l.kind === 'price') size = drawPrice(ctx, l);
+    else if (l.kind === 'cutout') size = drawCutout(ctx, l, images);
+    else if (l.kind === 'deco') size = drawDeco(ctx, l, theme);
     ctx.restore();
-    if (size) boxes.set(l.id, { x: l.x - (size.w * s) / 2, y: l.y - (size.h * s) / 2, w: size.w * s, h: size.h * s });
+    if (size) {
+      const left = l.anchor === 'left' ? l.x : l.x - (size.w * s) / 2;
+      boxes.set(l.id, { x: left, y: l.y - (size.h * s) / 2, w: size.w * s, h: size.h * s });
+    }
   }
   if (guides) {
     ctx.strokeStyle = '#ff2fa0';

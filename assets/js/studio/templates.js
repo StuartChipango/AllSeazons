@@ -10,6 +10,7 @@ export const FAMILIES = {
   holiday: { label: 'Holidays & seasons', hint: 'Christmas, New Year, Easter, Independence, birthdays…', mascot: 'spri', themes: ['christmas', 'xmasgreen', 'newyear', 'easter', 'zambia', 'party', 'school', 'brand'] },
   deal: { label: 'Special deal', hint: 'Discount frames for chosen toys', mascot: 'auty', themes: ['sale', 'christmas', 'party', 'pink', 'brand', 'sky', 'newyear', 'cream'] },
   ask: { label: 'Questions & games', hint: 'Q&A, This or that, quizzes, guess the toy, with the mascots', mascot: 'sammy', themes: ['pink', 'sky', 'party', 'cream', 'brand', 'sale', 'christmas', 'easter'] },
+  shop: { label: 'Shop window', hint: 'Big toy cutouts and a from-price, for ads about the whole shop', mascot: 'winnie', themes: ['shopblue', 'shopberry', 'sale', 'party', 'brand'] },
   news: { label: 'Announcement', hint: 'New stock, shop news, opening hours', mascot: 'winnie', themes: ['brand', 'cream', 'pink', 'sky', 'party', 'sale', 'christmas', 'zambia'] },
 };
 
@@ -22,6 +23,7 @@ export const ASK_KINDS = {
 };
 
 export const DEAL_DEFAULT = { headline: 'Special deals', line: 'This week only', big: '20%', small: 'OFF' };
+export const SHOP_DEFAULT = { headline: 'Big smiles. Small prices.', line: 'Over 400 pre-loved toys in Lilayi, Lusaka', tag: 'Pre-loved toy shop', big: 'K20', over: 'from' };
 export const NEWS_DEFAULT = { headline: 'New toys just arrived!', line: 'Come see them at the shop or order on WhatsApp' };
 
 // ---------- pieces ----------
@@ -69,6 +71,25 @@ function collage(toys, top, bottom) {
   const spots = [[310, mid - ch / 2 - 12], [770, mid - ch / 2 - 12], [310, mid + ch / 2 + 12], [770, mid + ch / 2 + 12]];
   if (list.length === 3) spots[2] = [540, mid + ch / 2 + 12];
   return list.map((t, i) => photo({ src: t.src, x: spots[i][0], y: spots[i][1], w: cw, h: ch, radius: 36, tilt: [-0.02, 0.02, 0.015, -0.015][i] }));
+}
+
+const cutout = (o) => ({ id: uid(), kind: 'cutout', s: 1, zoom: 1, px: 0, py: 0, ...o });
+const deco = (o) => ({ id: uid(), kind: 'deco', x: 0, y: 0, s: 1, ...o });
+
+// Where the toys stand on the stage, by how many there are: [x, foot y, height].
+const SHOP_SPOTS = {
+  1: [[720, 860, 540]],
+  2: [[640, 860, 470], [900, 850, 380]],
+  3: [[700, 850, 450], [520, 905, 360], [910, 870, 360]],
+  4: [[730, 840, 450], [520, 905, 380], [905, 880, 350], [720, 958, 190]],
+  5: [[700, 840, 440], [520, 905, 380], [890, 880, 330], [985, 790, 270], [720, 955, 190]],
+};
+
+// Split "Big smiles. Small prices." into its two parts.
+function twoLines(words) {
+  const t = String(words || '').trim();
+  const m = t.match(/^(.+?[.!?])\s+(.+)$/) || t.match(/^(.+?)\n(.+)$/s);
+  return m ? [m[1].trim(), m[2].trim()] : [t, ''];
 }
 
 // ---------- the makers ----------
@@ -195,9 +216,38 @@ function news(o) {
   return [{ theme: th, layers }];
 }
 
+// The shop window: one bold colour, a light on the toys, the toys standing
+// on a white curve like a shop shelf, a from-price, and the website.
+function shop(o) {
+  const th = o.theme;
+  const t = THEMES[th];
+  const [l1, l2] = twoLines(o.headline || SHOP_DEFAULT.headline);
+  const toys = o.toys.slice(0, 5);
+  // No toys yet: three empty spots that say "Add a toy".
+  const spots = SHOP_SPOTS[toys.length || 3];
+  // Taller toys stand at the back.
+  const order = spots.map((p, i) => ({ p, toy: toys[i] })).sort((a, b) => a.p[1] - b.p[1]);
+  const left = 66;
+  const layers = [
+    deco({ type: 'spot', cx: 720, cy: 600, r: 560 }),
+    deco({ type: 'sparkles', spots: [[700, 215, 20, t.accent], [1010, 330, 30, t.accent], [580, 500, 16, '#ffffff'], [1035, 560, 14, '#ffffff'], [860, 250, 22, '#ffffff']] }),
+    deco({ type: 'stage', top: 905, rise: 150 }),
+    ...order.map(({ p, toy }) => cutout({ src: toy ? toy.cut || toy.src : undefined, x: p[0], y: p[1] - p[2] / 2, h: p[2] })),
+    text({ text: o.tag ?? SHOP_DEFAULT.tag, x: left, y: 96, anchor: 'left', align: 'left', size: 34, font: 'round', maxW: 520, color: '#1a1424', box: { fill: t.accent, radius: 18, pad: 16 }, role: 'tag' }),
+    sticker({ src: 'logo', x: 930, y: 96, h: 104 }),
+    text({ text: l1, x: left, y: 222, anchor: 'left', align: 'left', size: 100, maxW: 600, maxLines: 1, color: t.ink, role: 'headline' }),
+    l2 ? text({ text: l2, x: left, y: 332, anchor: 'left', align: 'left', size: 100, maxW: 600, maxLines: 1, color: t.accent, role: 'headline2' }) : null,
+    text({ text: o.line ?? SHOP_DEFAULT.line, x: left, y: 440, anchor: 'left', align: 'left', size: 38, font: 'soft', maxW: 440, color: t.ink, lh: 1.2, role: 'line' }),
+    badge({ x: 210, y: 690, r: 128, big: o.big || SHOP_DEFAULT.big, over: o.over ?? SHOP_DEFAULT.over, small: '', fill: t.accent, color: t.accentInk, tilt: -0.1 }),
+    text({ text: o.site || 'allseazons.shop', x: 540, y: 990, size: 60, font: 'round', maxW: 980, color: '#1a1424', role: 'site' }),
+    text({ text: [o.wa ? `WhatsApp ${o.wa}` : '', o.hours || ''].filter(Boolean).join('  ·  '), x: 540, y: 1045, size: 28, font: 'soft', maxW: 980, color: '#4a4356', role: 'footer' }),
+  ].filter(Boolean);
+  return [{ theme: th, layers }];
+}
+
 export function makePages(family, opts) {
   const o = { toys: [], ...opts };
-  const maker = { holiday, deal, ask, news }[family] || holiday;
+  const maker = { holiday, deal, ask, news, shop }[family] || holiday;
   return maker(o);
 }
 
@@ -212,7 +262,8 @@ export function caption(family, o) {
     const k = ASK_KINDS[o.kind] || ASK_KINDS.question;
     const q = o.kind === 'quiz' ? `${o.text || k.text}\n${(o.options || k.options).filter(Boolean).map((w, i) => `${'ABCD'[i]}. ${w}`).join('\n')}` : (o.text || '');
     top = `${o.headline || k.headline} ${q}\n${o.cta || k.cta}`.trim();
-  } else if (family === 'news') top = `${t.emoji} ${o.headline || NEWS_DEFAULT.headline} ${o.line ?? NEWS_DEFAULT.line}`.trim();
+  } else if (family === 'shop') top = `${t.emoji} ${o.headline || SHOP_DEFAULT.headline}\n${o.line ?? SHOP_DEFAULT.line}. Toys ${[o.over ?? SHOP_DEFAULT.over, o.big || SHOP_DEFAULT.big].join(' ')}.`;
+  else if (family === 'news') top = `${t.emoji} ${o.headline || NEWS_DEFAULT.headline} ${o.line ?? NEWS_DEFAULT.line}`.trim();
   else top = `${t.emoji} ${o.headline || t.headline}! ${o.line ?? t.line}`.trim();
   return [top, toyLines, 'Quality toys at prices every family can afford.', contact, '#AllSeazons #Lusaka #Zambia #Toys'].filter(Boolean).join('\n\n');
 }

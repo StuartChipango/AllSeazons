@@ -14,7 +14,7 @@ import { loadBitmap, canvasBlob } from '../frame.js';
 import { makeZip } from '../unzip.js';
 import { toast, openPanel, closePanel, busy } from '../staff/ui.js';
 import { S, THEMES, MASCOTS, FONT_LABELS, mascotOk, pickMascot, loadStudioAssets, drawPage, renderPage, photoPlacement } from './render.js';
-import { FAMILIES, ASK_KINDS, DEAL_DEFAULT, NEWS_DEFAULT, makePages, caption, uid } from './templates.js';
+import { FAMILIES, ASK_KINDS, DEAL_DEFAULT, NEWS_DEFAULT, SHOP_DEFAULT, makePages, caption, uid } from './templates.js';
 
 // Kept while the app is open, so leaving the page and coming back keeps the post.
 const st = {
@@ -81,6 +81,7 @@ const FAMILY_LOOK = {
   deal: { bg: 'var(--yellow)', fg: 'var(--ink)', mascot: 'auty' },
   ask: { bg: 'var(--blue)', fg: 'var(--ink)', mascot: 'sammy' },
   news: { bg: 'var(--pink)', fg: 'var(--ink)', mascot: 'winnie' },
+  shop: { bg: '#2f6f95', fg: '#fff', mascot: 'winnie' },
 };
 
 function renderPick() {
@@ -108,10 +109,12 @@ function startSetup(family) {
   st.toys = [];
   st.opts = {
     theme,
-    headline: family === 'holiday' ? t.headline : family === 'deal' ? DEAL_DEFAULT.headline : family === 'news' ? NEWS_DEFAULT.headline : ASK_KINDS.question.headline,
-    line: family === 'holiday' ? t.line : family === 'deal' ? DEAL_DEFAULT.line : NEWS_DEFAULT.line,
-    big: DEAL_DEFAULT.big,
+    headline: family === 'holiday' ? t.headline : family === 'deal' ? DEAL_DEFAULT.headline : family === 'news' ? NEWS_DEFAULT.headline : family === 'shop' ? SHOP_DEFAULT.headline : ASK_KINDS.question.headline,
+    line: family === 'holiday' ? t.line : family === 'deal' ? DEAL_DEFAULT.line : family === 'shop' ? SHOP_DEFAULT.line : NEWS_DEFAULT.line,
+    big: family === 'shop' ? SHOP_DEFAULT.big : DEAL_DEFAULT.big,
     small: DEAL_DEFAULT.small,
+    over: SHOP_DEFAULT.over,
+    tag: SHOP_DEFAULT.tag,
     kind: 'question',
     text: ASK_KINDS.question.text,
     options: [...ASK_KINDS.quiz.options],
@@ -138,7 +141,7 @@ function toysNeeded() {
   const { family } = st;
   const kind = st.opts.kind;
   if (family === 'ask') return { max: kind === 'thisorthat' ? 2 : 1, min: kind === 'thisorthat' ? 2 : kind === 'guess' ? 1 : 0 };
-  return { max: family === 'news' ? 4 : 10, min: family === 'deal' ? 1 : 0 };
+  return { max: family === 'news' ? 4 : family === 'shop' ? 5 : 10, min: family === 'deal' ? 1 : 0 };
 }
 
 function toysHint() {
@@ -147,6 +150,7 @@ function toysHint() {
   if (family === 'holiday') return 'Optional. Each toy gets its own post in this style, after the greeting.';
   if (family === 'deal') return 'The first post shows them together with the deal; then one post per toy with its new price.';
   if (family === 'news') return 'Optional. Up to 4 photos on the post.';
+  if (family === 'shop') return 'Pick 3 or 4 toys of different shapes. Photos with the background taken off look best; others go in a round sticker.';
   if (kind === 'thisorthat') return 'Pick 2 toys: A and B.';
   if (kind === 'guess') return 'Pick 1 toy, then zoom in close on one part of it.';
   return 'Optional. A small photo next to the mascot.';
@@ -168,6 +172,11 @@ function renderSetup() {
   let words = '';
   if (fam === 'holiday') words = field('Big words', 'headline', o.headline) + field('Message', 'line', o.line);
   if (fam === 'news') words = field('Big words', 'headline', o.headline) + field('Message', 'line', o.line);
+  if (fam === 'shop') {
+    words = field('Big words', 'headline', o.headline, { hint: 'Two short sentences. The second one goes in the bright colour.' })
+      + field('Message', 'line', o.line)
+      + `<div class="st-two">${field('From price', 'big', o.big, { hint: 'e.g. K20' })}${field('Small tag', 'tag', o.tag)}</div>`;
+  }
   if (fam === 'deal') {
     words = field('Big words', 'headline', o.headline)
       + `<div class="st-two">${field('Deal', 'big', o.big, { hint: 'e.g. 20%, K50, 2 for 1' })}${field('Under it', 'small', o.small)}</div>`
@@ -494,7 +503,7 @@ function wireStage() {
         if (l.kind === 'text') root.querySelector('#stTools textarea')?.focus();
       }
       lastTap = now;
-      if (l?.kind === 'photo' && !images.get(l.src) && was !== l.id) choosePhoto(l);
+      if ((l?.kind === 'photo' || l?.kind === 'cutout') && !images.get(l.src) && was !== l.id) choosePhoto(l);
     }
     begin();
     schedule();
@@ -601,6 +610,7 @@ function renderTools() {
         <button type="button" class="btn ghost small" data-add="text">Words</button>
         <button type="button" class="btn ghost small" data-add="bubble">Speech bubble</button>
         <button type="button" class="btn ghost small" data-add="photo">Photo</button>
+        <button type="button" class="btn ghost small" data-add="cutout">Toy cutout</button>
         <button type="button" class="btn ghost small" data-add="mascot">Mascot</button>
         <button type="button" class="btn ghost small" data-add="badge">Deal sticker</button>
         <button type="button" class="btn ghost small" data-add="price">Price</button>
@@ -629,6 +639,13 @@ function renderTools() {
       ${slider('w', 'Box width', l.w, 200, 1080, 2)}${slider('h', 'Box height', l.h, 200, 1080, 2)}
       ${slider('tilt', 'Tilt', l.tilt || 0, -0.5, 0.5, 0.01)}
       ${order}`;
+  } else if (l.kind === 'cutout') {
+    html = `<div class="st-actions"><button type="button" class="btn small" data-act="photo">${images.get(l.src) ? 'Change toy' : 'Add a toy'}</button>
+      <button type="button" class="btn ghost small" data-act="flip">Flip</button></div>
+      ${slider('s', 'Size', l.s || 1, 0.3, 2.5, 0.01)}
+      ${slider('tilt', 'Tilt', l.tilt || 0, -0.5, 0.5, 0.01)}
+      <small class="hint">A photo with its background taken off stands on the stage. Any other photo shows as a round sticker.</small>
+      ${order}`;
   } else if (l.kind === 'sticker') {
     html = `${l.src.startsWith('mascot:') ? `<h3>Mascot</h3>${mascotChips(l)}` : ''}
       ${slider('s', 'Size', l.s || 1, 0.2, 3, 0.01)}
@@ -636,7 +653,7 @@ function renderTools() {
       <div class="st-actions"><button type="button" class="btn ghost small" data-act="flip">Flip</button></div>
       ${order}`;
   } else if (l.kind === 'badge') {
-    html = `<div class="st-two"><label class="field"><span>Big</span><input type="text" data-f="big" value="${esc(l.big)}"></label>
+    html = `${l.over !== undefined ? `<label class="field"><span>Above</span><input type="text" data-f="over" value="${esc(l.over)}"></label>` : ''}<div class="st-two"><label class="field"><span>Big</span><input type="text" data-f="big" value="${esc(l.big)}"></label>
       <label class="field"><span>Small</span><input type="text" data-f="small" value="${esc(l.small)}"></label></div>
       ${slider('s', 'Size', l.s || 1, 0.3, 3, 0.01)}
       <h3>Shape</h3>${chips('shape', l.shape, [['burst', 'Star'], ['circle', 'Circle'], ['hex', 'Hexagon']])}
@@ -742,12 +759,13 @@ function addLayer(kind) {
   if (kind === 'badge') l = { kind: 'badge', shape: 'burst', r: 140, big: '20%', small: 'OFF', x: 860, y: 260, tilt: 0.12 };
   if (kind === 'price') l = { kind: 'price', old: 'K100', now: 'K80', x: 540, y: 900 };
   if (kind === 'logo') l = { kind: 'sticker', src: 'logo', x: 160, y: 100, h: 120 };
+  if (kind === 'cutout') l = { kind: 'cutout', x: 720, y: 640, h: 420 };
   l = { id: uid(), s: 1, ...l };
   p.layers.push(l);
   st.sel = l.id;
   renderTools();
   schedule();
-  if (kind === 'photo') choosePhoto(l);
+  if (kind === 'photo' || kind === 'cutout') choosePhoto(l);
   if (kind === 'text' || kind === 'bubble') setTimeout(() => { const ta = root.querySelector('#stTools textarea'); ta?.focus(); ta?.select(); }, 50);
 }
 
