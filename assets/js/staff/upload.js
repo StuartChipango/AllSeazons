@@ -108,6 +108,7 @@ function render() {
       <label class="gal" aria-label="Pick from gallery">${GALLERY}<input type="file" id="files" accept="image/*,video/*" multiple hidden></label>
       <button type="button" class="shoot" id="shootBtn" aria-label="Take photo"><span>${CAMERA}</span></button>
       <input type="file" id="camera" accept="image/*" capture="environment" hidden>
+      <input type="file" id="findFiles" accept="image/*" multiple hidden>
       <a class="btn" id="reviewGo" href="#review">Review</a>
     </div>
   `;
@@ -119,13 +120,23 @@ function summary() {
   const saving = queue.saving();
   const real = c.total - c.dup;
   const held = c.dup ? ` ${c.dup} already uploaded, held back.` : '';
+  if (saving && saving.finding) return { h: `Checked ${saving.done} of ${saving.total} photos`, p: `Found ${saving.found || 0} of the missing ones so far. Keep the app open a moment.` };
   if (saving) return { h: `Saving ${saving.done} of ${saving.total} on this phone`, p: 'Keep the app open a moment. Once saved, nothing is lost even if the app closes.' };
   if (!c.total) return { h: 'Ready when you are', p: 'Tap the orange button. One photo per toy, or a few angles in a row.' };
   if (c.left && c.memOnly) return { h: `${c.done} of ${real} uploaded`, p: `Your phone is short of space, so ${c.memOnly} photo${c.memOnly === 1 ? ' is' : 's are'} not saved on it. Keep the app open until they upload. If it closes, pick those again: they are still in your gallery.${held}` };
-  if (c.left) return { h: `${c.done} of ${real} uploaded`, p: `Uploading in the order you picked them. All saved on this phone, so if the app closes it carries on next time.${held}` };
-  if (c.error) return { h: `${c.done} uploaded, ${c.error} failed`, p: `Tap Try again. A photo that says "Pick it again" is still in your gallery: pick it again and it takes its old place, without uploading twice.${held}` };
+  if (c.left) return { h: `${c.done} of ${real} uploaded`, p: `Uploading in the order you picked them. All saved on this phone, so if the app closes it carries on next time.${held}${c.gone ? ` ${c.gone} still to find: tap Find the missing photos.` : ''}` };
+  if (c.gone) return { h: `${c.gone} photo${c.gone === 1 ? '' : 's'} to find again`, p: `${c.gone === 1 ? 'This photo was' : 'These photos were'} never saved in the app, so Try again has nothing to send. ${c.gone === 1 ? 'It is' : 'They are'} still in your gallery${whenTaken()}. Tap Find the missing photos and select all your toy photos from then. Extras are fine: the app keeps only the missing ones, in their old order, and ignores the rest.${held}` };
+  if (c.error) return { h: `${c.done} uploaded, ${c.error} failed`, p: `Tap Try all failed again to send them all at once.${held}` };
   if (c.dup) return { h: `${c.done} uploaded, ${c.dup} held back`, p: 'These look already uploaded. Tap Upload anyway if one is really a different toy, or Skip.' };
   return { h: `All ${c.done} uploaded`, p: 'Check them in Review.' };
+}
+
+const day = (t) => new Date(t).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+// ", taken 14 Dec 9:05 AM to 15 Dec 4:10 PM", when the phone gave real dates.
+function whenTaken() {
+  const m = queue.missing();
+  if (!m.from) return '';
+  return m.to - m.from < 60000 ? `, taken ${day(m.from)}` : `, taken between ${day(m.from)} and ${day(m.to)}`;
 }
 
 // Batches newest first; inside a batch, the order the photos were picked.
@@ -155,14 +166,19 @@ function rowHtml(j, n) {
   const icon = j.video ? '<span class="vid-thumb" aria-hidden="true">▶</span>'
     : pic ? `<img src="${esc(pic)}" alt="" loading="lazy">` : `<span class="vid-thumb num" aria-hidden="true">${num}</span>`;
   const cls = j.state === 'done' ? 'ok' : j.state === 'error' || j.state === 'dup' ? 'bad' : '';
-  const actions = j.state === 'error'
+  const gone = queue.isGone(j);
+  const real = gone && j.lastModified && Math.abs((j.addedAt || 0) - j.lastModified) > 10 * 60 * 1000;
+  const step = gone ? `Not saved in the app. Still in your gallery${real ? `, taken ${day(j.lastModified)}` : ''}.` : j.step || '';
+  const actions = gone
+    ? `<button type="button" class="btn soft small" data-find="1">Find it</button> <button type="button" class="btn ghost small" data-remove="${esc(j.id)}" aria-label="Remove ${esc(j.name)}">×</button>`
+    : j.state === 'error'
     ? `<button type="button" class="btn soft small" data-retry="${esc(j.id)}">Try again</button> <button type="button" class="btn ghost small" data-remove="${esc(j.id)}" aria-label="Remove ${esc(j.name)}">×</button>`
     : j.state === 'dup'
       ? `<button type="button" class="btn soft small" data-anyway="${esc(j.id)}">Upload anyway</button> <button type="button" class="btn ghost small" data-skip="${esc(j.id)}">Skip</button>`
       : j.toyCode ? `<span class="pill">${esc(j.toyCode)}</span>` : '';
   const title = j.toyName && j.toyName !== j.name ? `${j.name} → ${j.toyName}` : j.name;
   return `<li data-job="${esc(j.id)}">${icon}
-    <div><div class="nm"><span class="q-pos">${num}.</span> ${esc(title)}</div><div class="st ${cls}">${esc(j.step || '')}</div></div>
+    <div><div class="nm"><span class="q-pos">${num}.</span> ${esc(title)}</div><div class="st ${cls}">${esc(step)}</div></div>
     <div>${actions}</div></li>`;
 }
 
@@ -187,7 +203,8 @@ function listHtml() {
       <img class="mascot" src="../assets/img/mascots/auty.webp" alt="" width="76" height="100" loading="lazy" decoding="async">
     </section>
     ${notice ? `<p class="${notice.bad ? 'st bad' : 'st ok'}" role="status">${esc(notice.text)}</p>` : ''}
-    ${c.error > 1 ? '<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn soft small" data-retry="">Try all failed again</button></div>' : ''}
+    ${c.gone ? `<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn small" data-find="1">Find the ${c.gone} missing photo${c.gone === 1 ? '' : 's'}</button></div>` : ''}
+    ${c.retryable > 0 ? `<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn soft small" data-retry="">Try all ${c.retryable} failed again</button></div>` : ''}
     ${parts.join('')}
     ${c.done ? '<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn ghost small" id="clearDone">Clear finished from this list</button></div>' : ''}`;
 }
@@ -201,6 +218,9 @@ function renderList() {
 
 function wireList() {
   $$('[data-retry]', root).forEach((b) => b.onclick = () => queue.retry(b.dataset.retry || null));
+  // Opens the gallery straight away (it must happen inside the tap), and
+  // sends any other failed photos again at the same time.
+  $$('[data-find]', root).forEach((b) => b.onclick = () => { $('#findFiles', root)?.click(); queue.retry(null); });
   $$('[data-anyway]', root).forEach((b) => b.onclick = () => queue.allowDup(b.dataset.anyway));
   $$('[data-skip]', root).forEach((b) => b.onclick = () => queue.remove(b.dataset.skip));
   $$('[data-remove]', root).forEach((b) => b.onclick = async () => {
@@ -229,11 +249,33 @@ function wire() {
   for (const id of ['#files', '#camera', '#folder', '#pack']) {
     $(id, root).onchange = (e) => { const list = [...e.target.files]; e.target.value = ''; addFiles(list); };
   }
+  $('#findFiles', root).onchange = (e) => { const list = [...e.target.files]; e.target.value = ''; findMissing(list); };
   root.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
   root.ondragleave = () => drop.classList.remove('over');
   root.ondrop = (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); };
   drop.onclick = () => $('#files', root).click();
   drop.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') $('#files', root).click(); };
+}
+
+// Photos picked to find the ones the app lost: only those are kept.
+async function findMissing(list) {
+  const before = queue.counts().gone;
+  notice = null;
+  renderList();
+  try {
+    const r = await queue.add([...list].filter((f) => isImage(f)), {
+      options: { price: opts.price, audience: opts.audience, condition: opts.condition, box_id: opts.box_id, touchUp: prefs().touchUp },
+      keyOf: labelKey,
+      findOnly: true,
+    });
+    const other = r.ignored ? ` The other ${r.ignored} photo${r.ignored === 1 ? '' : 's'} you picked ${r.ignored === 1 ? 'was' : 'were'} left alone.` : '';
+    notice = r.stillMissing
+      ? { bad: !r.found, text: `Found ${r.found} of ${before}, uploading in their old order. ${r.stillMissing} still missing: tap Find again and pick more.${other}` }
+      : { bad: false, text: `Found all ${r.found}. Uploading them in their old order.${other}` };
+  } catch (e) {
+    notice = { bad: true, text: 'Could not save the photos on this phone: ' + friendlyError(e) };
+  }
+  renderList();
 }
 
 // Claude packs carry, next to 001.jpg, 001-cut.png (the toy cut out) and

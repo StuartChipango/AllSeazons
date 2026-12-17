@@ -119,13 +119,27 @@ function load() {
 
 // ---------- Public ----------
 export function list() { return jobs; }
+export const isGone = photoGone;
+// The lost photos, for telling the person which ones to find: their names
+// and, when the phone gave real dates, when they were taken.
+export function missing() {
+  const gone = jobs.filter(photoGone).sort((a, b) => a.seq - b.seq);
+  // Some phones give every picked photo the time it was picked instead of
+  // when it was taken; those dates say nothing, so leave them out.
+  const real = gone.filter((j) => j.lastModified && Math.abs((j.addedAt || 0) - j.lastModified) > 10 * 60 * 1000);
+  const times = real.map((j) => j.lastModified).sort((a, b) => a - b);
+  return { list: gone, from: times[0] || null, to: times.at(-1) || null, dated: real.length === gone.length && gone.length > 0 };
+}
 export function saving() { return intake; }
 export function counts() {
-  const c = { total: jobs.length, done: 0, waiting: 0, working: 0, error: 0, dup: 0, memOnly: 0 };
+  const c = { total: jobs.length, done: 0, waiting: 0, working: 0, error: 0, dup: 0, memOnly: 0, gone: 0 };
   for (const j of jobs) {
     c[j.state] = (c[j.state] || 0) + 1;
     if (j.memOnly && (j.state === 'waiting' || j.state === 'working')) c.memOnly++;
+    if (photoGone(j)) c.gone++;
   }
+  // Failed rows that Try again can actually send.
+  c.retryable = c.error - c.gone;
   c.left = c.waiting + c.working;
   return c;
 }
@@ -169,7 +183,10 @@ async function signedIn() {
 // files: picked photos and videos. extra: { options, labels, extras, group }
 // labels: Map of file key -> labels from a Claude pack; extras: Map of
 // "<key>-cut.png" / "<key>-plate.jpg" -> Blob.
-export async function add(files, { options, labels = new Map(), extras = new Map(), group = false, keyOf }) {
+// findOnly: the person is picking photos again to find the ones the app
+// lost. Only photos that match a lost row are kept (in that row's old place);
+// every other photo in the pick is ignored, so picking a whole day is fine.
+export async function add(files, { options, labels = new Map(), extras = new Map(), group = false, keyOf, findOnly = false }) {
   await load();
   navigator.storage?.persist?.().catch(() => {});
   const batch = uuid();
@@ -178,9 +195,11 @@ export async function add(files, { options, labels = new Map(), extras = new Map
   // last one may still be another angle of the same toy.
   const last = jobs.filter((j) => !j.video).at(-1);
   let prevId = group && last?.group && Date.now() - last.addedAt < 120000 ? last.id : null;
-  intake = { done: 0, total: files.length };
+  intake = { done: 0, total: files.length, found: 0, finding: findOnly };
   changed();
   let failed = 0;
+  let found = 0;
+  let ignored = 0;
   // Once the phone has said it is full, store smaller copies, and once even
   // those do not fit, keep the rest in memory only (no copy on the phone).
   let room = 'full-size';
@@ -209,14 +228,36 @@ export async function add(files, { options, labels = new Map(), extras = new Map
       attempts: 0,
       addedAt: Date.now(),
     };
+    // Lost rows this photo could be (same size), checked before reading it,
+    // so ignoring the rest of a big pick is quick.
+    const could = video ? [] : jobs.filter((j) => photoGone(j) && j.size === file.size);
+    if (findOnly && !could.length) {
+      ignored++;
+      intake = { done: i + 1, total: files.length, failed, found, ignored, finding: findOnly };
+      changed();
+      continue;
+    }
     try {
       // Read one photo at a time, so 75 big photos never sit in memory together.
       const buf = await readFile(file);
       rec.hash = await fingerprint(buf);
-      // Picked again after it could not be kept: this one takes its place.
-      for (const old of jobs.filter((j) => photoGone(j) && ((rec.hash && j.hash === rec.hash) || (j.name === rec.name && j.size === rec.size)))) {
+      // Picked again after it could not be kept: this one takes its place,
+      // keeping its old number and its place in the upload order.
+      const old = could.find((j) => (rec.hash && j.hash === rec.hash) || j.name === rec.name
+        || (rec.lastModified && j.lastModified === rec.lastModified));
+      if (findOnly && !old) {
+        ignored++;
+        intake = { done: i + 1, total: files.length, failed, found, ignored, finding: findOnly };
+        changed();
+        continue;
+      }
+      if (old) {
+        found++;
+        Object.assign(rec, {
+          id: old.id, batch: old.batch, seq: old.seq, pos: old.pos, of: old.of, toyId: old.toyId || rec.toyId,
+          group: old.group, prevId: old.prevId ?? null, options: old.options || rec.options, addedAt: old.addedAt || rec.addedAt,
+        });
         jobs = jobs.filter((j) => j.id !== old.id);
-        await del(old.id).catch(() => {});
       }
       const twin = sameFileInList(rec);
       if (twin) {
@@ -231,7 +272,7 @@ export async function add(files, { options, labels = new Map(), extras = new Map
       rec.plate = extras.get(`${key}-plate.jpg`) || null;
       room = await keep(rec, file, buf, room);
       jobs.push(light(rec));
-      prevId = rec.id;
+      if (!old) prevId = rec.id;
     } catch (e) {
       // The phone would not even let the app read it. Keep hold of the photo
       // for this visit, so Try again can read it again.
@@ -244,13 +285,14 @@ export async function add(files, { options, labels = new Map(), extras = new Map
       put(bad).catch(() => {});
       prevId = rec.id;
     }
-    intake = { done: i + 1, total: files.length, failed };
+    intake = { done: i + 1, total: files.length, failed, found, ignored, finding: findOnly };
     changed();
   }
   intake = null;
   changed();
   pump();
-  return { saved: files.length - failed, failed };
+  const stillMissing = jobs.filter(photoGone).length;
+  return { saved: files.length - failed - ignored, failed, found, ignored, stillMissing };
 }
 
 // Read a picked photo, with one more try: phones sometimes refuse a read
