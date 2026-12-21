@@ -1,6 +1,6 @@
 import { esc, kwacha } from '../lib.js';
 import { supabase, friendlyError } from '../db.js';
-import { shared, can, ROLE_LABELS } from './app.js';
+import { shared, can, ROLE_LABELS, PERMS, OWNER_ONLY } from './app.js';
 import { $, $$, toast, confirmBox, busy, seg } from './ui.js';
 import { prefs, setPref } from './prefs.js';
 import { alertsHtml, wireAlerts } from './alerts.js';
@@ -37,25 +37,61 @@ function meTop() {
     <div class="me-id">
       <div class="me-av" aria-hidden="true">${esc(name.trim()[0]?.toUpperCase() || '?')}</div>
       <div><div class="display" style="font-size:24px;font-weight:700">${esc(name.split('@')[0])}</div>
-        <small>${esc((me.roles || []).map((r) => ROLE_LABELS[r]).join(', '))}</small></div>
+        <small>${esc(accessSummary(me.roles || []))}</small></div>
     </div>`;
 }
-const ROLE_HELP = {
-  owner: 'Everything, including settings, prices, staff and refunds',
-  stock: 'Photos, review, stock and boxes',
-  sales: 'Orders, shop sales and receipts',
-  till: 'The shop till only: sells at the set prices and sees their own day',
-};
-const roleBoxes = (roles = [], prefix = '') => Object.entries(ROLE_LABELS).map(([r, label]) => `
-  <label class="role-pick"><input type="checkbox" value="${r}" data-role${prefix} ${roles.includes(r) ? 'checked' : ''}>
-    <span><b>${label}</b><small>${ROLE_HELP[r]}</small></span></label>`).join('');
+const isOwner = (roles) => roles.includes('owner');
+const workerTicks = (roles) => PERMS.filter((p) => roles.includes(p.key));
+function accessSummary(roles) {
+  if (isOwner(roles)) return 'Owner: full access';
+  const n = workerTicks(roles).length;
+  return `Can use ${n} of ${PERMS.length}`;
+}
+
+// Ready-made sets of ticks for the usual kinds of worker.
+const PRESETS = [
+  ['Cashier', ['till']],
+  ['Shop assistant', ['till', 'orders', 'upload', 'receipts']],
+  ['Stock helper', ['upload', 'review', 'inventory', 'catalog']],
+  ['Shop manager', PERMS.map((p) => p.key)],
+];
+
+// The tick boxes for one person: what they can use, in groups. Ticks are
+// shown but locked while the Owner box is on, because an owner has it all.
+function accessBoxes(roles = [], prefix = '') {
+  const owner = isOwner(roles);
+  const groups = [...new Set(PERMS.map((p) => p.group))];
+  return `
+    <div class="access" data-access${prefix}>
+      <div class="presets"><span>Quick pick:</span>${PRESETS.map(([label], i) => `<button type="button" class="btn small ghost" data-preset="${i}" ${owner ? 'disabled' : ''}>${label}</button>`).join('')}</div>
+      ${groups.map((g) => `
+        <fieldset class="access-group"><legend>${g}</legend>
+          <div class="role-list">${PERMS.filter((p) => p.group === g).map((p) => `
+            <label class="role-pick"><input type="checkbox" value="${p.key}" data-role${prefix} ${roles.includes(p.key) ? 'checked' : ''} ${owner ? 'disabled' : ''}>
+              <span><b>${p.label}</b><small>${p.help}</small></span></label>`).join('')}</div>
+        </fieldset>`).join('')}
+      <label class="role-pick owner-pick"><input type="checkbox" value="owner" data-role${prefix} data-owner ${owner ? 'checked' : ''}>
+        <span><b>Owner: full access</b><small>Everything above plus the owner-only parts. Only for you or a partner you trust.</small></span></label>
+    </div>`;
+}
+
+function ownerOnlyHtml() {
+  return `
+    <div class="owner-only">
+      <b>🔒 Owner only. Never given to workers:</b>
+      <ul>${OWNER_ONLY.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+    </div>`;
+}
 
 function accountHtml() {
   const me = shared.me;
   return `
     <section class="settings-section card-box">
       <h2>My account</h2>
-      <p class="lead" style="margin:0 0 10px">${esc(me.name || me.email)}, signed in as <b>${esc(signIn(me))}</b>. Jobs: ${me.roles.map((r) => ROLE_LABELS[r]).join(', ')}.</p>
+      <p class="lead" style="margin:0 0 10px">${esc(me.name || me.email)}, signed in as <b>${esc(signIn(me))}</b>.</p>
+      ${isOwner(me.roles) ? '<p class="lead" style="margin:0 0 10px">You are an owner: you can use everything.</p>' : `
+      <div class="field"><span>What you can use</span>
+        <ul class="my-access">${workerTicks(me.roles).map((p) => `<li><b>${esc(p.label)}</b> <small>${esc(p.help)}</small></li>`).join('') || '<li>Nothing yet. Ask the owner.</li>'}</ul></div>`}
       <form id="myPassword" class="row-actions" style="justify-content:flex-start">
         <input type="password" name="pw" minlength="6" autocomplete="new-password" placeholder="New password" required style="max-width:220px">
         <button class="btn small" type="submit">Change my password</button>
@@ -88,15 +124,16 @@ function when(at) {
 function teamHtml(staff) {
   return `
     <section class="settings-section card-box" id="team">
-      <h2>Team</h2>
-      <p class="lead" style="margin:0 0 12px">Everyone who can use this app, and what they can do. Switch someone off straight away if their phone is lost.</p>
+      <h2>Team and access</h2>
+      <p class="lead" style="margin:0 0 12px">Everyone who can use this app. Tick what each worker can use: anything not ticked is hidden in their app and blocked, so they cannot reach it another way. Changes save as you tick. Switch someone off straight away if their phone is lost.</p>
+      ${ownerOnlyHtml()}
       <div class="team-list">${staff.map((m) => `
         <article class="team-card ${m.active ? '' : 'is-off'}" data-staff="${esc(m.email)}">
           <div class="team-head">
             <div><b>${esc(m.name || m.email)}</b><small>Signs in as <b>${esc(signIn(m))}</b>${m.active ? '' : ' · switched off'}</small></div>
             <label class="switch"><input type="checkbox" data-active ${m.active ? 'checked' : ''}><span>${m.active ? 'On' : 'Off'}</span></label>
           </div>
-          <div class="role-list">${roleBoxes(m.roles)}</div>
+          <details class="access-box" ${isOwner(m.roles) ? '' : 'open'}><summary><b>What ${esc((m.name || signIn(m)).split(' ')[0])} can use</b> · <span data-summary>${esc(accessSummary(m.roles))}</span></summary>${accessBoxes(m.roles)}</details>
           <div class="row-actions" style="justify-content:flex-start">
             <input type="password" data-pw minlength="6" autocomplete="new-password" placeholder="New password" style="max-width:180px">
             <button class="btn small ghost" data-act="pw">Set password</button>
@@ -111,7 +148,8 @@ function teamHtml(staff) {
           <label class="field"><span>Sign-in name or email</span><input type="text" name="login" required autocapitalize="none" autocomplete="off" placeholder="e.g. mutale"><small>A short name is fine. No email needed.</small></label>
           <label class="field"><span>Password</span><input type="text" name="password" minlength="6" required autocomplete="off" placeholder="At least 6 characters"><small>Tell them this. They can change it later.</small></label>
         </div>
-        <div class="role-list">${roleBoxes(['stock'], '-new')}</div>
+        <p class="lead" style="margin:0">What they can use. Start with a quick pick, then add or take away ticks.</p>
+        ${accessBoxes(['till'], '-new')}
         <div class="row-actions"><button class="btn" type="submit">Add person</button></div>
       </form>
     </section>`;
@@ -300,12 +338,26 @@ function wire() {
 
 function wireTeam(run) {
   const picked = (el, attr) => $$(`[${attr}]`, el).filter((x) => x.checked).map((x) => x.value);
+  // Owner on: the worker ticks are kept but locked (an owner has it all).
+  const lockTicks = (el, attr) => {
+    const owner = $(`[${attr}][data-owner]`, el)?.checked;
+    $$(`[${attr}]:not([data-owner])`, el).forEach((x) => { x.disabled = owner; });
+    $$('[data-preset]', el).forEach((b) => { b.disabled = owner; });
+  };
+  const usePreset = (el, attr, i) => {
+    const want = new Set(PRESETS[i][1]);
+    $$(`[${attr}]:not([data-owner])`, el).forEach((x) => { x.checked = want.has(x.value); });
+  };
+  const addForm = $('#addStaff', root);
+  $$('[data-role-new]', addForm).forEach((b) => b.addEventListener('change', () => lockTicks(addForm, 'data-role-new')));
+  $$('[data-preset]', addForm).forEach((b) => b.onclick = () => usePreset(addForm, 'data-role-new', Number(b.dataset.preset)));
 
   $('#addStaff', root).onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
     const roles = picked(e.target, 'data-role-new');
-    if (!roles.length) return toast('Pick at least one job.', true);
+    if (!roles.length) return toast('Tick at least one thing they can use.', true);
+    if (roles.includes('owner') && !(await confirmBox(`Make ${f.name} an owner? Owners can use everything: the team, settings, the books and refunds.`, { ok: 'Make owner', danger: true }))) return;
     busy(e.submitter, true);
     const { data, error } = await supabase.rpc('staff_add', { p_name: f.name, p_login: f.login, p_password: f.password, p_roles: roles });
     busy(e.submitter, false);
@@ -317,10 +369,29 @@ function wireTeam(run) {
   $$('[data-staff]', root).forEach((card) => {
     const email = card.dataset.staff;
     const name = $('b', card).textContent;
-    $$('[data-role]', card).forEach((b) => b.onchange = () => {
+    // Each tick saves straight away; the page is not redrawn, so the list
+    // stays where it is while several boxes are ticked.
+    const save = async (undo, what) => {
       const roles = picked(card, 'data-role');
-      if (!roles.length) { b.checked = true; return toast('Everyone needs at least one job.', true); }
-      run(supabase.rpc('staff_update', { p_email: email, p_roles: roles }), `${name}: ${roles.map((r) => ROLE_LABELS[r]).join(', ')}`);
+      if (!roles.length) { undo(); return toast('Everyone needs at least one tick.', true); }
+      const { error } = await supabase.rpc('staff_update', { p_email: email, p_roles: roles });
+      if (error) { undo(); lockTicks(card, 'data-role'); return toast(friendlyError(error), true); }
+      $('[data-summary]', card).textContent = accessSummary(roles);
+      toast(`${name}: ${what}`);
+    };
+    $$('[data-role]', card).forEach((b) => b.onchange = async () => {
+      const on = b.checked;
+      if (b.dataset.owner !== undefined && on && !(await confirmBox(`Make ${name} an owner? Owners can use everything: the team, settings, the books and refunds.`, { ok: 'Make owner', danger: true }))) {
+        b.checked = false;
+        return;
+      }
+      lockTicks(card, 'data-role');
+      save(() => { b.checked = !on; }, `${on ? 'can now use' : 'can no longer use'} ${ROLE_LABELS[b.value] || b.value}`);
+    });
+    $$('[data-preset]', card).forEach((p) => p.onclick = () => {
+      const before = $$('[data-role]', card).map((x) => x.checked);
+      usePreset(card, 'data-role', Number(p.dataset.preset));
+      save(() => $$('[data-role]', card).forEach((x, i) => { x.checked = before[i]; }), `set to ${PRESETS[p.dataset.preset][0]}`);
     });
     $('[data-active]', card).onchange = async (e) => {
       const on = e.target.checked;

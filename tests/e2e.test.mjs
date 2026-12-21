@@ -493,13 +493,13 @@ test('angles of one toy and its video become one toy with a gallery', async () =
 
 test('the owner adds a Sales person who signs in with a short name and sees only their work', async () => {
   await staff.goto(`${h.url}/staff/#settings`);
-  await staff.getByRole('heading', { name: 'Team' }).waitFor();
+  await staff.getByRole('heading', { name: 'Team and access' }).waitFor();
   const form = staff.locator('#addStaff');
   await form.locator('input[name=name]').fill('Chanda');
   await form.locator('input[name=login]').fill('Chanda1');
   await form.locator('input[name=password]').fill('till-pass');
-  await form.locator('[data-role-new][value=stock]').uncheck();
-  await form.locator('[data-role-new][value=sales]').check();
+  // Tick boxes: the till is ticked to start with; add the orders.
+  await form.locator('[data-role-new][value=orders]').check();
   await form.getByRole('button', { name: 'Add person' }).click();
   await staff.getByText('Chanda can now sign in as chanda1').waitFor();
   const card = staff.locator('[data-staff="chanda1@staff.allseazons.shop"]');
@@ -522,7 +522,8 @@ test('the owner adds a Sales person who signs in with a short name and sees only
   await till.getByRole('heading', { name: 'Home' }).waitFor();
   await till.goto(`${h.url}/staff/#settings`);
   await till.getByRole('heading', { name: 'My account', level: 1 }).waitFor();
-  assert.equal(await till.getByRole('heading', { name: 'Team' }).count(), 0);
+  assert.equal(await till.getByRole('heading', { name: 'Team and access' }).count(), 0);
+  await till.getByText('Online and WhatsApp orders').first().waitFor();
   await till.fill('#myPassword input[name=pw]', 'new-till-pass');
   await till.getByRole('button', { name: 'Change my password' }).click();
   await till.getByText('Password changed').waitFor();

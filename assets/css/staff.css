@@ -641,3 +641,17 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .mp-empty { padding: 28px 18px; border: 2.5px dashed var(--ink); border-radius: 22px; background: #fff; text-align: center; }
 .mp-empty b { font: 600 20px var(--display); }
 .mp-delete { margin-top: 10px; }
+/* Team and access: tick what each worker can use. */
+.access { display: grid; gap: 10px; }
+.access-group { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
+.access-group legend { font-weight: 800; font-size: 14px; padding: 0 0 4px; }
+.access-box > summary { cursor: pointer; padding: 6px 0; }
+.access-box[open] > summary { margin-bottom: 6px; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.presets span { font-size: 13px; color: var(--muted); }
+.role-pick:has(input:disabled) { opacity: .55; cursor: default; }
+.owner-pick { background: #fde7c4; }
+.owner-only { border: 2px dashed var(--ink); border-radius: 14px; padding: 10px 14px; margin: 0 0 12px; background: #fff8ee; }
+.owner-only ul { margin: 6px 0 0; padding-left: 20px; font-size: 14px; }
+.my-access { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.my-access small { color: var(--muted); }

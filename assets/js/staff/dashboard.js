@@ -30,7 +30,7 @@ function countBy(list, key) {
 // in the background while someone with the Stock job has the app open.
 let thumbing = false;
 async function backfillThumbs() {
-  if (thumbing || !can('stock')) return;
+  if (thumbing || !can('inventory')) return;
   thumbing = true;
   try {
     const { data, error } = await supabase.from('toys').select('id, photo_path, thumb_path')
@@ -97,10 +97,10 @@ export async function show(main) {
     <h1 class="sr-only">Home</h1>
     ${bk?.reminder ? `<a class="bk-remind ${bk.reminder.urgent ? 'urgent' : ''}" href="#books?m=${esc(bk.reminder.month)}"><b>${esc(bk.reminder.text)}</b><span>Open the Books ›</span></a>` : ''}
     <nav class="stories" aria-label="Jobs waiting">
-      ${story('#review', review.count, 'Review', 'stock')}
-      ${story('#orders', open.count, 'To confirm', 'sales')}
-      ${story('#orders', toPack.count, 'To pack', 'sales')}
-      ${story('#stock', live.count, 'In the shop', 'stock')}
+      ${story('#review', review.count, 'Review', 'review')}
+      ${story('#orders', open.count, 'To confirm', 'orders')}
+      ${story('#orders', toPack.count, 'To pack', 'orders')}
+      ${story('#stock', live.count, 'In the shop', 'inventory catalog')}
     </nav>
     <div class="kpis">
       <div class="kpi"><div class="l">Sales this week</div><div class="n">${kwacha(sales)}</div>
@@ -110,7 +110,7 @@ export async function show(main) {
       ${can('owner') ? `<a class="kpi" href="#traffic"><div class="l">Website visitors today</div><div class="n">${visits ? visits.visitors : '–'}</div><div class="l">${visits ? `${visits.whatsapp} WhatsApp taps · see where from ›` : 'See where they come from ›'}</div></a>` : ''}
     </div>
     ${(fresh.data || []).length ? `<h2 style="font-size:20px;margin:4px 0 8px">Just added</h2>
-    <div class="added">${fresh.data.map((t) => `<a href="${can('stock') ? '#stock' : '../#' + esc(t.code || '')}"><img src="${esc(imageUrl(t.thumb_path || t.photo_path || t.image_path))}" alt="" loading="lazy" decoding="async">${esc(t.name)}<br>${kwacha(t.price)}</a>`).join('')}</div>` : ''}
+    <div class="added">${fresh.data.map((t) => `<a href="${can('inventory catalog') ? '#stock' : '../#' + esc(t.code || '')}"><img src="${esc(imageUrl(t.thumb_path || t.photo_path || t.image_path))}" alt="" loading="lazy" decoding="async">${esc(t.name)}<br>${kwacha(t.price)}</a>`).join('')}</div>` : ''}
     <details class="more-box"><summary>What sells (charts)</summary>
     <div class="two">
       <section class="card-box"><h2>What sells: type of toy</h2><p class="sub">All sales so far</p>${bars(byCategory)}</section>
@@ -127,5 +127,5 @@ export async function show(main) {
           ${esc(t.name)}<br><strong>${kwacha(t.price)}</strong></a>`).join('') || '<p class="sub">None. Stock is moving well.</p>'}</div>
     </section>
     </details>
-    <div class="mobile-more">${can('owner') ? '<a class="btn ghost" href="#books">Books</a>' : ''}${can('stock') ? '<a class="btn ghost" href="#boxes">Boxes</a>' : ''}<a class="btn ghost" href="../" target="_blank">View shop</a></div>`;
+    <div class="mobile-more">${can('owner') ? '<a class="btn ghost" href="#books">Books</a>' : ''}${can('inventory') ? '<a class="btn ghost" href="#boxes">Boxes</a>' : ''}<a class="btn ghost" href="../" target="_blank">View shop</a></div>`;
 }

@@ -91,7 +91,7 @@ create policy "owners keep the books" on public.book_entries for all to authenti
   using (public.has_role('owner')) with check (public.has_role('owner'));
 drop policy if exists "staff hand in receipts" on public.book_entries;
 create policy "staff hand in receipts" on public.book_entries for insert to authenticated
-  with check (public.is_staff());
+  with check (public.has_role('receipts'));
 drop policy if exists "owners keep the months" on public.book_months;
 create policy "owners keep the months" on public.book_months for all to authenticated
   using (public.has_role('owner')) with check (public.has_role('owner'));
@@ -210,7 +210,7 @@ insert into storage.buckets (id, name, public) values ('receipts', 'receipts', f
 on conflict (id) do update set public = false;
 drop policy if exists "staff hand in receipt photos" on storage.objects;
 create policy "staff hand in receipt photos" on storage.objects for insert to authenticated
-  with check (bucket_id = 'receipts' and public.is_staff());
+  with check (bucket_id = 'receipts' and public.has_role('receipts'));
 drop policy if exists "owners see receipt photos" on storage.objects;
 create policy "owners see receipt photos" on storage.objects for select to authenticated
   using (bucket_id = 'receipts' and public.has_role('owner'));

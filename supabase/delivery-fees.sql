@@ -165,7 +165,7 @@ returns public.orders
 language plpgsql security definer set search_path = public as $$
 declare o public.orders;
 begin
-  perform public._require_role('sales');
+  perform public._require_role('orders');
   if p_fee is null or p_fee < 0 or p_fee > 100000 then
     raise exception 'Type the delivery fee in kwacha.' using errcode = 'P0001';
   end if;

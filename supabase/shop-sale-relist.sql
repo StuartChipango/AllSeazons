@@ -4,8 +4,8 @@ create or replace function public._require_sales_or_stock() returns void
 language plpgsql stable security definer set search_path = public as $$
 begin
 perform public._require_staff();
-if not (public.has_role('sales') or public.has_role('stock')) then
-raise exception 'Only Sales or Stock staff can do this.' using errcode = '42501';
+if not public.has_any(array['orders', 'inventory']) then
+raise exception 'You are not allowed to do this. Ask the owner to tick it for you in Settings.' using errcode = '42501';
 end if;
 end;
 $$;
@@ -41,8 +41,8 @@ if t.status not in ('sold', 'hidden') then
 raise exception '% is already in the shop.', t.name using errcode = 'P0001';
 end if;
 if t.image_path is null then raise exception '% has no picture yet.', t.name using errcode = 'P0001'; end if;
-if p_price is not null and p_price <> t.price and not public.has_role('stock') then
-raise exception 'Only Stock staff can change the price.' using errcode = '42501';
+if p_price is not null and p_price <> t.price and not public.has_any(array['prices', 'inventory']) then
+raise exception 'You are not allowed to change prices. Ask the owner to tick it for you in Settings.' using errcode = '42501';
 end if;
 update public.toys
 set status = 'available', quantity = p_qty, price = coalesce(p_price, price),

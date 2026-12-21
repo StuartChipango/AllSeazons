@@ -3,22 +3,45 @@ import { $, $$, toast, closePanel } from './ui.js';
 import * as uploads from './upload-queue.js';
 import { startWorker, playChaChing } from './alerts.js';
 
-// Shared lookups every page uses, loaded once after sign-in.
-export const ROLE_LABELS = { owner: 'Owner', stock: 'Stock', sales: 'Sales', till: 'Till' };
+// What a worker can be given: the owner ticks these per person in
+// Settings, Team. The database checks the same names (supabase/schema.sql),
+// so an unticked part is blocked there too, not only hidden here.
+export const PERMS = [
+  { key: 'till', group: 'Shop till', label: 'Sell at the till', help: 'Ring up shop sales at the set prices and see their own sales today.' },
+  { key: 'till_all', group: 'Shop till', label: 'See everyone\'s till sales', help: 'The day\'s cash-up for every cashier, not just their own.' },
+  { key: 'prices', group: 'Shop till', label: 'Change prices when selling', help: 'Type a different price at the till or when putting a toy back on sale.' },
+  { key: 'orders', group: 'Orders', label: 'Online and WhatsApp orders', help: 'The Inbox, WhatsApp orders, confirm, pack and send, courier fees.' },
+  { key: 'upload', group: 'Toys', label: 'Snap and upload toys', help: 'The camera, gallery and upload queue. New toys wait in Review.' },
+  { key: 'review', group: 'Toys', label: 'Review new toys', help: 'Fix names, prices and photos of new toys and put them on the website.' },
+  { key: 'inventory', group: 'Toys', label: 'Stock list and boxes', help: 'Change any toy (price, special, hide, sold out), import and export, boxes.' },
+  { key: 'catalog', group: 'Toys', label: 'Catalogs and social media packs', help: 'Pick toys and make catalog links, catalog pictures and social media packs.' },
+  { key: 'posts', group: 'Marketing and money', label: 'Make posts', help: 'The post maker for Facebook, Instagram and WhatsApp.' },
+  { key: 'receipts', group: 'Marketing and money', label: 'Hand in receipts', help: 'Snap receipts for things bought for the shop. You check them in the Books.' },
+];
+// Never given to workers: only an owner can use these.
+export const OWNER_ONLY = [
+  'Team: adding people and choosing what they can use',
+  'Shop settings, price tiers, towns, courier fees and types of toy',
+  'Books and money reports',
+  'Website visitors',
+  'Who did what',
+  'Cancelling a paid order (a refund)',
+];
+// Names to show. The old jobs (Stock, Sales) only appear on an app that has
+// not updated yet.
+export const ROLE_LABELS = { owner: 'Owner (everything)', stock: 'Stock', sales: 'Sales', ...Object.fromEntries(PERMS.map((p) => [p.key, p.label])) };
 
-// True when the signed-in person may do this job (owners may do everything).
-// Several jobs ("sales till" or an array) means any one of them.
+// True when the signed-in person may do this (owners may do everything).
+// Several ("orders till" or an array) means any one of them.
 export function can(role) {
   const roles = shared.me?.roles || [];
   const want = Array.isArray(role) ? role : String(role).split(' ');
   return roles.includes('owner') || want.some((r) => roles.includes(r));
 }
 
-// Till staff who do nothing else start on the till.
-export const tillOnly = () => {
-  const roles = shared.me?.roles || [];
-  return roles.length > 0 && roles.every((r) => r === 'till');
-};
+// Cashiers with nothing of the shop's back office start on the till, and
+// their Home tab opens it.
+export const tillOnly = () => can('till') && !can('orders inventory upload review catalog');
 
 export const shared = {
   me: null,
@@ -78,11 +101,9 @@ async function loadPage(name) {
   throw new Error('This page did not load properly. Close the app fully and open it again.');
 }
 
-// Which job each page needs (null = everyone).
-const NEEDS = { home: null, upload: 'stock', review: 'stock', stock: 'stock', boxes: 'stock', orders: 'sales', sale: 'sales', settings: null, traffic: 'owner', studio: null, books: 'owner', receipt: null, till: 'sales till' };
-// A till-only login sees just the till (Home opens it) and Me, nothing else of the shop.
-const TILL_ONLY_PAGES = new Set(['home', 'till', 'settings']);
-const allowed = (name) => (tillOnly() ? TILL_ONLY_PAGES.has(name) : !NEEDS[name] || can(NEEDS[name]));
+// Which tick each page needs (null = everyone).
+const NEEDS = { home: null, upload: 'upload', review: 'review', stock: 'inventory catalog', boxes: 'inventory', orders: 'orders', sale: 'orders', settings: null, traffic: 'owner', studio: 'posts', books: 'owner', receipt: 'receipts', till: 'till' };
+const allowed = (name) => (name === 'home' && tillOnly() ? true : !NEEDS[name] || can(NEEDS[name]));
 
 let current = null;
 
@@ -146,9 +167,9 @@ async function showApp() {
   try { if (localStorage.getItem('as_staff_device') === null) localStorage.setItem('as_staff_device', 'true'); } catch { /* private mode */ }
   $$('#nav a').forEach((a) => { a.hidden = !allowed(a.dataset.nav); });
   $$('#plusSheet [data-need]').forEach((o) => { o.hidden = !can(o.dataset.need); });
-  $('#plusBtn').hidden = tillOnly();
+  $('#plusBtn').hidden = !$$('#plusSheet [data-need]').some((o) => !o.hidden);
   const who = $('#whoAmI');
-  if (who) who.textContent = `${me.name || me.login || me.email} · ${shared.me.roles.map((r) => ROLE_LABELS[r]).join(', ')}`;
+  if (who) who.textContent = `${me.name || me.login || me.email} · ${shared.me.roles.includes('owner') ? 'Owner' : 'Staff'}`;
   await shared.refresh();
   $('#login').hidden = true;
   $('#app').hidden = false;

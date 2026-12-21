@@ -1,6 +1,6 @@
 import { esc, kwacha, AGES, AUDIENCES, CONDITIONS, effectivePrice, isNewStock, parseCsv, toCsv, legacyRowToToy } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
-import { shared, refreshBadges } from './app.js';
+import { shared, refreshBadges, can } from './app.js';
 import { $, $$, toast, openPanel, closePanel, confirmBox, seg, download, busy, dateLabel } from './ui.js';
 import { reframe, replacePhoto, deleteToyFiles, flipToy, framedBlob } from './photos.js';
 import { openAdjust } from './adjust.js';
@@ -37,7 +37,7 @@ async function load() {
   // #stock?toy=<id> (from Review's possible duplicates) opens that toy.
   const want = new URLSearchParams(location.hash.split('?')[1] || '').get('toy');
   const t = want && toys.find((x) => x.id === want);
-  if (t) edit(t);
+  if (t && can('inventory')) edit(t);
 }
 
 // Typed in at the till: off the website until it has a photo.
@@ -69,11 +69,11 @@ function render() {
   if (!root.querySelector('#invBody')) {
     root.innerHTML = `
     <div class="page-head">
-      <h1>Stock</h1>
-      <button class="btn small" id="catalogBtn" title="A link and a picture of the toys listed below (in the shop), to send to customers">Catalog</button>
-      <button class="btn small" id="socialPack" title="The framed pictures and captions of the toys listed below, for Facebook and the other pages">Social media pack</button>
-      <button class="btn ghost small" id="exportCsv">Export CSV</button>
-      <label class="btn ghost small">Import CSV<input type="file" accept=".csv,text/csv" id="importCsv" hidden></label>
+      <h1>${can('inventory') ? 'Stock' : 'Toys'}</h1>
+      ${can('catalog') ? `<button class="btn small" id="catalogBtn" title="A link and a picture of the toys listed below (in the shop), to send to customers">Catalog</button>
+      <button class="btn small" id="socialPack" title="The framed pictures and captions of the toys listed below, for Facebook and the other pages">Social media pack</button>` : ''}
+      ${can('inventory') ? `<button class="btn ghost small" id="exportCsv">Export CSV</button>
+      <label class="btn ghost small">Import CSV<input type="file" accept=".csv,text/csv" id="importCsv" hidden></label>` : ''}
     </div>
     <nav class="stories" aria-label="Stock jobs" id="invStories"></nav>
     <div class="toolbar">
@@ -98,9 +98,9 @@ function render() {
   const list = found.toys;
   const value = list.filter((t) => ['available', 'reserved'].includes(t.status)).reduce((s, t) => s + effectivePrice(t) * t.quantity, 0);
   $('#invStories', root).innerHTML = `
-      <a class="story" href="#upload"><div class="ring"><div class="in">📷</div></div>Snap</a>
-      <a class="story ${toys.some((t) => t.status === 'review') ? '' : 'quiet'}" href="#review"><div class="ring"><div class="in">${toys.filter((t) => t.status === 'review').length}</div></div>Review</a>
-      <a class="story quiet" href="#boxes"><div class="ring"><div class="in">📦</div></div>Boxes</a>
+      ${can('upload') ? '<a class="story" href="#upload"><div class="ring"><div class="in">📷</div></div>Snap</a>' : ''}
+      ${can('review') ? `<a class="story ${toys.some((t) => t.status === 'review') ? '' : 'quiet'}" href="#review"><div class="ring"><div class="in">${toys.filter((t) => t.status === 'review').length}</div></div>Review</a>` : ''}
+      ${can('inventory') ? '<a class="story quiet" href="#boxes"><div class="ring"><div class="in">📦</div></div>Boxes</a>' : ''}
 `;
   $('#invBody', root).innerHTML = `
     <p class="lead" style="margin:0 0 10px">${found.close ? `No toy matches every word of “${esc(filter.q)}”. Closest: ` : ''}${list.length} toy${list.length === 1 ? '' : 's'}${value ? ` · shop value ${kwacha(value)}` : ''}</p>
@@ -118,15 +118,15 @@ function render() {
     ${selected.size ? `
       <div class="bulkbar">
         <strong>${selected.size} selected</strong>
-        <button class="btn small" data-bulk="sell">Sell in shop</button>
-        <button class="btn small" data-bulk="special">Make special</button>
+        ${can('till') ? '<button class="btn small" data-bulk="sell">Sell in shop</button>' : ''}
+        ${can('inventory') ? `<button class="btn small" data-bulk="special">Make special</button>
         <button class="btn small" data-bulk="unspecial">Remove special</button>
         <button class="btn small" data-bulk="feature">Pin to top of shop</button>
         <button class="btn small" data-bulk="unfeature">Unpin from top</button>
         <button class="btn small" data-bulk="show">Show in shop</button>
-        <button class="btn small" data-bulk="hide">Hide</button>
-        <button class="btn small" data-bulk="catalog">Catalog</button>
-        <button class="btn small" data-bulk="social">Social media pack</button>
+        <button class="btn small" data-bulk="hide">Hide</button>` : ''}
+        ${can('catalog') ? `<button class="btn small" data-bulk="catalog">Catalog</button>
+        <button class="btn small" data-bulk="social">Social media pack</button>` : ''}
         <button class="btn small" data-bulk="clear">Clear</button>
       </div>` : ''}
 `;
@@ -139,15 +139,21 @@ function wireTop() {
   for (const [id, key] of [['#fStatus', 'status'], ['#fAudience', 'audience'], ['#fCondition', 'condition'], ['#fCategory', 'category'], ['#fBox', 'box']]) {
     $(id, root).onchange = (e) => { filter[key] = e.target.value; render(); };
   }
-  $('#exportCsv', root).onclick = exportCsv;
-  $('#socialPack', root).onclick = (e) => socialPack(listed().toys, e.currentTarget);
-  $('#catalogBtn', root).onclick = () => openCatalog(listed().toys);
-  $('#importCsv', root).onchange = (e) => importCsv(e.target.files[0]);
+  if (can('inventory')) {
+    $('#exportCsv', root).onclick = exportCsv;
+    $('#importCsv', root).onchange = (e) => importCsv(e.target.files[0]);
+  }
+  if (can('catalog')) {
+    $('#socialPack', root).onclick = (e) => socialPack(listed().toys, e.currentTarget);
+    $('#catalogBtn', root).onclick = () => openCatalog(listed().toys);
+  }
 }
 
 function wire() {
   $$('.item-row', root).forEach((row) => row.addEventListener('click', (e) => {
     if (e.target.matches('input[type=checkbox]')) return;
+    // Without the stock tick a toy cannot be changed: tapping it ticks it.
+    if (!can('inventory')) { const c = row.querySelector('[data-pick]'); c.checked = !c.checked; c.onchange(); return; }
     edit(toys.find((t) => t.id === row.dataset.id));
   }));
   $$('[data-pick]', root).forEach((c) => c.onchange = () => {

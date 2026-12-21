@@ -25,19 +25,19 @@ create index if not exists posts_family_idx on public.posts (family, created_at 
 
 alter table public.posts enable row level security;
 drop policy if exists "staff see posts" on public.posts;
-create policy "staff see posts" on public.posts for select to authenticated using (public.is_staff());
+create policy "staff see posts" on public.posts for select to authenticated using (public.has_role('posts'));
 drop policy if exists "staff add posts" on public.posts;
-create policy "staff add posts" on public.posts for insert to authenticated with check (public.is_staff());
+create policy "staff add posts" on public.posts for insert to authenticated with check (public.has_role('posts'));
 drop policy if exists "staff change posts" on public.posts;
-create policy "staff change posts" on public.posts for update to authenticated using (public.is_staff()) with check (public.is_staff());
+create policy "staff change posts" on public.posts for update to authenticated using (public.has_role('posts')) with check (public.has_role('posts'));
 drop policy if exists "staff delete posts" on public.posts;
-create policy "staff delete posts" on public.posts for delete to authenticated using (public.is_staff());
+create policy "staff delete posts" on public.posts for delete to authenticated using (public.has_role('posts'));
 
--- Private folder for the pictures: only signed-in staff can see or add them.
+-- Private folder for the pictures: only staff with the posts tick can see or add them.
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('posts', 'posts', false, 26214400)
 on conflict (id) do nothing;
 drop policy if exists "staff manage post pictures" on storage.objects;
 create policy "staff manage post pictures" on storage.objects for all to authenticated
-using (bucket_id = 'posts' and public.is_staff())
-with check (bucket_id = 'posts' and public.is_staff());
+using (bucket_id = 'posts' and public.has_role('posts'))
+with check (bucket_id = 'posts' and public.has_role('posts'));

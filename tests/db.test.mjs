@@ -278,10 +278,10 @@ const asEmail = (email) => (fn) => as('authenticated', email, fn);
 const call = (who, sql, args = []) => who(async () => (await db.query(sql, args)).rows[0]);
 
 test('the owner adds staff with a sign-in name, password and jobs', async () => {
-  const r = await call(staff, `select * from staff_add('Mutale', 'Sales1', 'secret1', '{sales}')`);
+  const r = await call(staff, `select * from staff_add('Mutale', 'Sales1', 'secret1', '{orders,till}')`);
   assert.equal(r.email, 'sales1@staff.allseazons.shop');
   assert.equal(r.login, 'sales1');
-  assert.deepEqual(r.roles, ['sales']);
+  assert.deepEqual(r.roles, ['orders', 'till']);
   const u = (await db.query(`select * from auth.users where email = $1`, [r.email])).rows[0];
   assert.ok(u, 'a sign-in account was made');
   assert.equal((await db.query(`select crypt('secret1', $1) = $1 as ok`, [u.encrypted_password])).rows[0].ok, true);
@@ -289,23 +289,27 @@ test('the owner adds staff with a sign-in name, password and jobs', async () => 
   assert.equal((await db.query(`select count(*)::int n from auth.identities where user_id = $1`, [u.id])).rows[0].n, 1);
   await assert.rejects(call(staff, `select staff_add('Again', 'sales1', 'secret1', '{sales}')`), /already signs in/);
   await assert.rejects(call(staff, `select staff_add('Short', 'x2', '123', '{sales}')`), /at least 6/);
-  await assert.rejects(call(staff, `select staff_add('No job', 'x3', 'secret1', '{}')`), /at least one job/);
+  await assert.rejects(call(staff, `select staff_add('No job', 'x3', 'secret1', '{}')`), /Tick at least one/);
+  await assert.rejects(call(staff, `select staff_add('Odd', 'x5', 'secret1', '{everything}')`), /Unknown job/);
+  // An app from before the tick boxes still sends the old job names.
+  const old = await call(staff, `select * from staff_add('Old app', 'x6', 'secret1', '{sales}')`);
+  assert.deepEqual(old.roles, ['orders', 'posts', 'receipts', 'till', 'till_all']);
   await assert.rejects(call(asEmail('sales1@staff.allseazons.shop'), `select staff_add('Sneaky', 'x4', 'secret1', '{owner}')`), /Only the owner/);
 });
 
 test('each job can only do its own work', async () => {
-  await call(staff, `select staff_add('Bwalya', 'stock1', 'secret1', '{stock}')`);
-  await call(staff, `select staff_add('Chanda', 'till1', 'secret1', '{sales}')`);
+  await call(staff, `select staff_add('Bwalya', 'stock1', 'secret1', '{inventory,review}')`);
+  await call(staff, `select staff_add('Chanda', 'till1', 'secret1', '{orders,till,till_all}')`);
   const stockP = asEmail('stock1@staff.allseazons.shop');
   const salesP = asEmail('till1@staff.allseazons.shop');
   const t = await addToy({ status: 'review', price: 70 });
   // Sales cannot change prices or approve; Stock can.
   assert.equal(await salesP(async () => (await db.query(`update toys set price=1 where id=$1`, [t.id])).rowCount), 0);
-  await assert.rejects(call(salesP, `select approve_toys(array[$1::uuid])`, [t.id]), /Only Stock/);
+  await assert.rejects(call(salesP, `select approve_toys(array[$1::uuid])`, [t.id]), /Ask the owner to tick/);
   assert.equal(await stockP(async () => (await db.query(`update toys set price=100 where id=$1`, [t.id])).rowCount), 1);
   assert.equal((await call(stockP, `select approve_toys(array[$1::uuid]) n`, [t.id])).n, 1);
   // Stock cannot sell; Sales can. Both can see the stock.
-  await assert.rejects(call(stockP, `select shop_sale($1)`, [JSON.stringify([{ toy_id: t.id }])]), /Only Till or Sales/);
+  await assert.rejects(call(stockP, `select shop_sale($1)`, [JSON.stringify([{ toy_id: t.id }])]), /not allowed to use the till/);
   const sale = await call(salesP, `select * from shop_sale($1)`, [JSON.stringify([{ toy_id: t.id }])]);
   assert.equal(sale.status, 'paid');
   assert.ok((await stockP(async () => (await db.query('select id from toys')).rowCount)) > 0);
@@ -326,14 +330,14 @@ test('each job can only do its own work', async () => {
 
 test('the till: cashier-only login sells at shelf prices, takes the payment and sees the day', async () => {
   await call(staff, `select staff_add('Mwila', 'cashier1', 'secret1', '{till}')`);
-  await call(staff, `select staff_add('Bupe', 'shop9', 'secret1', '{sales}')`);
+  await call(staff, `select staff_add('Bupe', 'shop9', 'secret1', '{orders,till,till_all}')`);
   const cashier = asEmail('cashier1@staff.allseazons.shop');
   const sales = asEmail('shop9@staff.allseazons.shop');
   const many = await addToy({ name: 'Tea set', price: 120, quantity: 3 });
   const cheap = await addToy({ name: 'Ball', price: 40, sale_price: 30 });
   // The cashier cannot change prices or stock directly.
   assert.equal(await cashier(async () => (await db.query(`update toys set price=1 where id=$1`, [many.id])).rowCount), 0);
-  await assert.rejects(call(cashier, `select toy_sold_out($1)`, [many.id]), /Only Sales or Stock/);
+  await assert.rejects(call(cashier, `select toy_sold_out($1)`, [many.id]), /Ask the owner to tick/);
   // A typed price is ignored for the cashier: the shelf (or special) price is used.
   const sale = await call(cashier, `select * from shop_sale($1, null, null, 'cash', 500)`,
     [JSON.stringify([{ toy_id: many.id, qty: 2, price: 1 }, { toy_id: cheap.id, price: 1 }])]);
@@ -378,11 +382,61 @@ test('the till: cashier-only login sells at shelf prices, takes the payment and 
   assert.equal(all.by_payment.airtel >= 100, true);
   await assert.rejects(call(stranger, `select till_day()`), /Staff only/);
   // Till staff cannot add staff, cancel sales or see the log.
-  await assert.rejects(call(cashier, `select set_order_status($1,'cancelled')`, [sale.id]), /Only Sales/);
+  await assert.rejects(call(cashier, `select set_order_status($1,'cancelled')`, [sale.id]), /Ask the owner to tick/);
   // The sale counts in the books.
   const year = new Date().getFullYear();
   const rep = (await call(staff, `select books_report($1) r`, [year])).r;
   assert.ok(rep.months.reduce((s, m) => s + m.shop_sales, 0) >= 370);
+});
+
+test('tick boxes: each worker only gets the parts the owner ticked', async () => {
+  const add = (login, roles) => call(staff, `select staff_add($1, $1, 'secret1', $2)`, [login, roles]);
+  await add('snap1', '{upload}');
+  await add('rev1', '{review}');
+  await add('cash1', '{till}');
+  await add('cash2', '{till,prices}');
+  await add('mkt1', '{posts,catalog}');
+  const who = (l) => asEmail(`${l}@staff.allseazons.shop`);
+  const rows = (w, sql, args = []) => w(async () => (await db.query(sql, args)).rowCount);
+  const live = await addToy({ name: 'Shelf doll', price: 90 });
+  // Snap and upload: adds new toys to Review and changes them there, nothing else.
+  const fresh = await who('snap1')(async () => (await db.query(`insert into toys (name, price, status) values ('New one', 50, 'review') returning id`)).rows[0]);
+  assert.ok(fresh.id);
+  await assert.rejects(who('snap1')(() => db.query(`insert into toys (name, price, status) values ('Sneaky', 50, 'available')`)), /row-level security/);
+  assert.equal(await rows(who('snap1'), `update toys set name = 'Named' where id = $1`, [fresh.id]), 1);
+  assert.equal(await rows(who('snap1'), `update toys set price = 1 where id = $1`, [live.id]), 0);
+  await assert.rejects(who('snap1')(() => db.query(`update toys set status = 'available' where id = $1`, [fresh.id])), /row-level security/);
+  await assert.rejects(call(who('snap1'), `select approve_toys(array[$1::uuid])`, [fresh.id]), /Ask the owner to tick/);
+  // Review: approves new toys, cannot touch the shop's toys or sell.
+  await db.query(`update toys set image_path = 'x.jpg' where id = $1`, [fresh.id]);
+  assert.equal((await call(who('rev1'), `select approve_toys(array[$1::uuid]) n`, [fresh.id])).n, 1);
+  assert.equal(await rows(who('rev1'), `update toys set price = 1 where id = $1`, [live.id]), 0);
+  assert.equal(await rows(who('rev1'), `delete from toys where id = $1`, [live.id]), 0);
+  await assert.rejects(call(who('rev1'), `select shop_sale($1)`, [JSON.stringify([{ toy_id: live.id }])]), /not allowed to use the till/);
+  // Till without prices: the shelf price is kept. With prices: the typed price is used.
+  const plain = await call(who('cash1'), `select * from shop_sale($1, null, null, 'cash', 500)`, [JSON.stringify([{ toy_id: live.id, price: 10 }])]);
+  assert.equal(plain.total, 90);
+  const other = await addToy({ name: 'Shelf bear', price: 90 });
+  const priced = await call(who('cash2'), `select * from shop_sale($1, null, null, 'mtn')`, [JSON.stringify([{ toy_id: other.id, price: 60 }])]);
+  assert.equal(priced.total, 60);
+  // Cashiers see their own day only, and no website orders, orders actions or toys changes.
+  assert.equal((await call(who('cash1'), `select till_day() d`)).d.everyone, false);
+  await assert.rejects(call(who('cash1'), `select set_delivery_fee($1, 10)`, [plain.id]), /Ask the owner to tick/);
+  assert.equal(await rows(who('cash1'), `update toys set price = 1 where id = $1`, [other.id]), 0);
+  // Posts and catalogs: no toys changes, no till, no orders, no books; posts work.
+  assert.equal(await rows(who('mkt1'), `update toys set price = 1 where id = $1`, [other.id]), 0);
+  assert.equal(await rows(who('mkt1'), `select * from orders`), 0);
+  await assert.rejects(call(who('mkt1'), `select shop_sale($1)`, [JSON.stringify([{ toy_id: other.id }])]), /not allowed/);
+  // Handing in receipts is a tick of its own.
+  await assert.rejects(who('cash1')(() => db.query(`insert into book_entries (category, amount) values ('stock', 10)`)), /row-level security/);
+  // Owner-only parts stay owner-only whatever is ticked.
+  for (const l of ['snap1', 'rev1', 'cash2', 'mkt1']) {
+    await assert.rejects(call(who(l), `select staff_add('X', 'x9', 'secret1', '{till}')`), /Only the owner/);
+    await assert.rejects(call(who(l), 'select traffic_report(7)'), /Only the owner/);
+    await assert.rejects(call(who(l), `select books_report(2026)`), /Only the owner/);
+    assert.equal(await rows(who(l), `update settings set hold_minutes = 30`), 0);
+    assert.equal(await rows(who(l), 'select * from activity'), 0);
+  }
 });
 
 test('switching someone off locks them out, and there is always an owner', async () => {
@@ -520,18 +574,18 @@ test('running the database file again keeps staff and their jobs', async () => {
 });
 
 test('in the shop, staff mark a toy sold out and relist it as new stock', async () => {
-  await call(staff, `select staff_add('Mutale', 'till9', 'secret1', '{sales}')`);
+  await call(staff, `select staff_add('Mutale', 'till9', 'secret1', '{orders,till}')`);
   const salesP = asEmail('till9@staff.allseazons.shop');
   const t = await addToy({ name: 'Red Car', price: 80 });
   // The public and strangers cannot.
   await assert.rejects(anon(() => db.query('select toy_sold_out($1)', [t.id])));
-  await assert.rejects(call(stranger, 'select toy_sold_out($1)', [t.id]), /Staff only|Only Sales/);
+  await assert.rejects(call(stranger, 'select toy_sold_out($1)', [t.id]), /Staff only|Ask the owner/);
   const out = await call(salesP, 'select * from toy_sold_out($1)', [t.id]);
   assert.equal(out.status, 'sold');
   assert.equal(out.quantity, 0);
   await assert.rejects(call(salesP, 'select toy_sold_out($1)', [t.id]), /not in the shop/);
-  // Sales may relist but not change the price; the owner (Stock) may.
-  await assert.rejects(call(salesP, 'select toy_relist($1, 2, 120)', [t.id]), /Only Stock/);
+  // Orders staff may relist but not change the price without the prices tick.
+  await assert.rejects(call(salesP, 'select toy_relist($1, 2, 120)', [t.id]), /not allowed to change prices/);
   await assert.rejects(call(salesP, 'select toy_relist($1, 0)', [t.id]), /At least 1/);
   const back = await call(salesP, 'select * from toy_relist($1, 3)', [t.id]);
   assert.equal(back.status, 'available');

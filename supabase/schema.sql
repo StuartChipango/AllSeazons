@@ -16,19 +16,34 @@ create table if not exists public.staff (
   name text,
   created_at timestamptz not null default now()
 );
--- What each person may do. A person can have several roles.
---   owner = everything (settings, prices, staff, refunds)
---   stock = photos, review, stock, boxes
---   sales = orders, shop sales, receipts
---   till  = the shop till only: shop sales and the day's cash-up
+-- What each person may do: the owner ticks it per person in Settings, Team.
+--   owner     = everything, including the owner-only parts (team, shop
+--               settings, books, visitors, who did what, refunds)
+--   till      = sell at the till at the set prices, see own sales today
+--   till_all  = see everyone's till sales and the day's cash-up
+--   prices    = change a price when selling or relisting a toy
+--   orders    = online and WhatsApp orders, delivery fees
+--   upload    = snap and upload toy photos (new toys wait in Review)
+--   review    = fix and approve new toys for the website
+--   inventory = the stock list (edit any toy, import, export) and boxes
+--   catalog   = catalog links and pictures, social media packs
+--   posts     = the post maker
+--   receipts  = hand in receipts for the books
 -- Staff who were here before roles existed become owners.
 alter table public.staff add column if not exists roles text[];
 update public.staff set roles = '{owner}' where roles is null;
 alter table public.staff alter column roles set default '{}';
 alter table public.staff alter column roles set not null;
 alter table public.staff drop constraint if exists staff_roles_check;
+-- The old broad jobs (Stock, Sales) become the tick boxes they covered,
+-- so nobody loses anything. Runs once: the old names are gone afterwards.
+update public.staff set roles = array(select distinct r from unnest(
+    array_remove(array_remove(roles, 'stock'), 'sales')
+    || case when 'stock' = any(roles) then array['upload', 'review', 'inventory', 'catalog', 'prices', 'posts', 'receipts'] else '{}'::text[] end
+    || case when 'sales' = any(roles) then array['orders', 'till', 'till_all', 'posts', 'receipts'] else '{}'::text[] end) r order by r)
+where roles && array['stock', 'sales'];
 alter table public.staff add constraint staff_roles_check
-  check (roles <@ array['owner', 'stock', 'sales', 'till']::text[]);
+  check (roles <@ array['owner', 'till', 'till_all', 'prices', 'orders', 'upload', 'review', 'inventory', 'catalog', 'posts', 'receipts']::text[]);
 -- Switched off = cannot sign in or do anything (e.g. a lost phone).
 alter table public.staff add column if not exists active boolean not null default true;
 -- The sign-in name for staff without an email address ("sales1").
@@ -54,6 +69,16 @@ language sql stable security definer set search_path = public as $$
     select 1 from public.staff
     where lower(email) = public._my_email() and active
       and ('owner' = any(roles) or p_role = any(roles))
+  );
+$$;
+
+-- True when the signed-in person has any one of these ticks (owners have all).
+create or replace function public.has_any(p_roles text[]) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from public.staff
+    where lower(email) = public._my_email() and active
+      and ('owner' = any(roles) or roles && p_roles)
   );
 $$;
 
@@ -660,10 +685,17 @@ begin
   if not public.has_role(p_role) then
     raise exception '%', case p_role
       when 'owner' then 'Only the owner can do this.'
-      when 'stock' then 'Only Stock staff can do this.'
-      when 'sales' then 'Only Sales staff can do this.'
-      when 'till' then 'Only Till or Sales staff can do this.'
-      else 'Staff only.' end using errcode = '42501';
+      else 'You are not allowed to do this. Ask the owner to tick it for you in Settings.' end using errcode = '42501';
+  end if;
+end;
+$$;
+
+create or replace function public._require_any(p_roles text[]) returns void
+language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public._require_staff();
+  if not public.has_any(p_roles) then
+    raise exception 'You are not allowed to do this. Ask the owner to tick it for you in Settings.' using errcode = '42501';
   end if;
 end;
 $$;
@@ -672,7 +704,7 @@ create or replace function public.approve_toys(p_ids uuid[]) returns int
 language plpgsql security definer set search_path = public as $$
 declare n int;
 begin
-  perform public._require_role('stock');
+  perform public._require_any(array['review', 'inventory']);
   update public.toys
   set status = 'available', approved_at = now(), needs_attention = false
   where id = any(p_ids) and status = 'review' and image_path is not null and quantity > 0;
@@ -689,7 +721,7 @@ declare
   v_sold boolean;
   v_was_sold boolean;
 begin
-  perform public._require_role('sales');
+  perform public._require_role('orders');
   select * into o from public.orders where id = p_order for update;
   if not found then
     raise exception 'Order not found.' using errcode = 'P0001';
@@ -756,7 +788,7 @@ returns public.orders
 language plpgsql security definer set search_path = public as $$
 declare o public.orders;
 begin
-  perform public._require_role('sales');
+  perform public._require_role('orders');
   if p_fee is null or p_fee < 0 or p_fee > 100000 then
     raise exception 'Type the delivery fee in kwacha.' using errcode = 'P0001';
   end if;
@@ -782,21 +814,21 @@ $$;
 -- (shop_sale gained payment and cash arguments; drop the old version.)
 drop function if exists public.shop_sale(jsonb, text, text);
 drop function if exists public.shop_sale(jsonb, text, text, text, int);
--- Till or Sales staff may sell in the shop. Till staff only sell.
+-- Staff with the till tick may sell in the shop.
 create or replace function public._require_till() returns void
 language plpgsql stable security definer set search_path = public as $$
 begin
   perform public._require_staff();
-  if not (public.has_role('sales') or public.has_role('till')) then
-    raise exception 'Only Till or Sales staff can do this.' using errcode = '42501';
+  if not public.has_role('till') then
+    raise exception 'You are not allowed to use the till. Ask the owner to tick it for you in Settings.' using errcode = '42501';
   end if;
 end;
 $$;
 
 -- A sale made in the physical shop (the till): records it as a paid order
 -- and takes the toys out of the stock and the online shop straight away.
--- Prices come from the stock; only Stock staff (and owners) may change a
--- price at the till. Paid sales count in the Books like website sales.
+-- Prices come from the stock; only staff with the prices or stock tick
+-- (and owners) may change a price at the till. Paid sales count in the Books like website sales.
 --   p_items   [{toy_id, qty, price?}]
 --   p_payment cash, mtn, airtel, card, bank or other (null for old callers)
 --   p_cash    cash handed over (cash sales), for the change on the receipt
@@ -806,7 +838,7 @@ create or replace function public.shop_sale(p_items jsonb, p_customer_name text 
 language plpgsql security definer set search_path = public as $$
 declare
   o public.orders;
-  v_price_ok boolean := public.has_role('stock');
+  v_price_ok boolean := public.has_any(array['prices', 'inventory']);
   v_items jsonb := '[]'::jsonb;
   v_e jsonb;
   v_name text;
@@ -890,13 +922,13 @@ begin
 end;
 $$;
 -- The till's day: every shop sale that day (Lusaka time), with totals by
--- payment and by person, for the cash-up. Till-only staff see their own
--- sales; Sales staff and owners see everyone's.
+-- payment and by person, for the cash-up. Cashiers see their own sales;
+-- staff with the "everyone's till sales" tick and owners see everyone's.
 create or replace function public.till_day(p_day date default null) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 declare
   v_day date := coalesce(p_day, (now() at time zone 'Africa/Lusaka')::date);
-  v_all boolean := public.has_role('sales');
+  v_all boolean := public.has_role('till_all');
   v_me text := public._my_email();
   v_out jsonb;
 begin
@@ -933,13 +965,13 @@ end;
 $$;
 
 -- In the shop: mark a toy sold out (none left, off the website's toy list)
--- and later relist it when new stock comes in. Sales or Stock staff.
+-- and later relist it when new stock comes in. Orders or stock staff.
 create or replace function public._require_sales_or_stock() returns void
 language plpgsql stable security definer set search_path = public as $$
 begin
   perform public._require_staff();
-  if not (public.has_role('sales') or public.has_role('stock')) then
-    raise exception 'Only Sales or Stock staff can do this.' using errcode = '42501';
+  if not public.has_any(array['orders', 'inventory']) then
+    raise exception 'You are not allowed to do this. Ask the owner to tick it for you in Settings.' using errcode = '42501';
   end if;
 end;
 $$;
@@ -977,9 +1009,9 @@ begin
     raise exception '% is already in the shop.', t.name using errcode = 'P0001';
   end if;
   if t.image_path is null then raise exception '% has no picture yet.', t.name using errcode = 'P0001'; end if;
-  -- Only Stock staff (or the owner) may change a price.
-  if p_price is not null and p_price <> t.price and not public.has_role('stock') then
-    raise exception 'Only Stock staff can change the price.' using errcode = '42501';
+  -- Only staff with the prices or stock tick (or the owner) may change a price.
+  if p_price is not null and p_price <> t.price and not public.has_any(array['prices', 'inventory']) then
+    raise exception 'You are not allowed to change prices. Ask the owner to tick it for you in Settings.' using errcode = '42501';
   end if;
   update public.toys
   set status = 'available', quantity = p_qty, price = coalesce(p_price, price),
@@ -1003,9 +1035,13 @@ create or replace function public._check_roles(p_roles text[]) returns text[]
 language plpgsql immutable as $$
 begin
   if p_roles is null or cardinality(p_roles) = 0 then
-    raise exception 'Pick at least one job for this person.' using errcode = 'P0001';
+    raise exception 'Tick at least one thing this person can use.' using errcode = 'P0001';
   end if;
-  if not (p_roles <@ array['owner', 'stock', 'sales', 'till']::text[]) then
+  -- (An app from before the tick boxes may still send the old job names.)
+  p_roles := array_remove(array_remove(p_roles, 'stock'), 'sales')
+    || case when 'stock' = any(p_roles) then array['upload', 'review', 'inventory', 'catalog', 'prices', 'posts', 'receipts'] else '{}'::text[] end
+    || case when 'sales' = any(p_roles) then array['orders', 'till', 'till_all', 'posts', 'receipts'] else '{}'::text[] end;
+  if not (p_roles <@ array['owner', 'till', 'till_all', 'prices', 'orders', 'upload', 'review', 'inventory', 'catalog', 'posts', 'receipts']::text[]) then
     raise exception 'Unknown job.' using errcode = 'P0001';
   end if;
   return array(select distinct unnest(p_roles) order by 1);
@@ -1333,7 +1369,7 @@ create policy "staff edit towns" on public.towns for all to authenticated
 
 drop policy if exists "staff manage boxes" on public.boxes;
 create policy "staff manage boxes" on public.boxes for all to authenticated
-  using (public.has_role('stock')) with check (public.has_role('stock'));
+  using (public.has_role('inventory')) with check (public.has_role('inventory'));
 drop policy if exists "staff see boxes" on public.boxes;
 create policy "staff see boxes" on public.boxes for select to authenticated using (public.is_staff());
 
@@ -1342,20 +1378,32 @@ create policy "anyone reads shop toys" on public.toys for select to anon, authen
   using (status in ('available', 'reserved', 'sold') and (till_added_at is null or image_path is not null));
 drop policy if exists "staff manage toys" on public.toys;
 create policy "staff manage toys" on public.toys for all to authenticated
-  using (public.has_role('stock')) with check (public.has_role('stock'));
+  using (public.has_role('inventory')) with check (public.has_role('inventory'));
+-- Uploading and reviewing only touch new toys that wait in Review; putting
+-- them on the website goes through approve_toys.
+drop policy if exists "staff add new toys" on public.toys;
+create policy "staff add new toys" on public.toys for insert to authenticated
+  with check (status = 'review' and public.has_any(array['upload', 'review']));
+drop policy if exists "staff change new toys" on public.toys;
+create policy "staff change new toys" on public.toys for update to authenticated
+  using (status = 'review' and public.has_any(array['upload', 'review']))
+  with check (status = 'review' and public.has_any(array['upload', 'review']));
+drop policy if exists "staff remove new toys" on public.toys;
+create policy "staff remove new toys" on public.toys for delete to authenticated
+  using (status = 'review' and public.has_any(array['upload', 'review']));
 drop policy if exists "staff see toys" on public.toys;
 create policy "staff see toys" on public.toys for select to authenticated using (public.is_staff());
 
 drop policy if exists "staff manage orders" on public.orders;
 create policy "staff manage orders" on public.orders for all to authenticated
-  using (public.has_role('sales')) with check (public.has_role('sales'));
+  using (public.has_role('orders')) with check (public.has_role('orders'));
 drop policy if exists "staff see orders" on public.orders;
 create policy "staff see orders" on public.orders for select to authenticated
-  using (public.has_role('sales') or public.has_role('stock') or (channel = 'shop' and public.has_role('till')));
+  using (public.has_any(array['orders', 'inventory', 'till_all']) or (channel = 'shop' and public.has_role('till')));
 
 drop policy if exists "staff manage order items" on public.order_items;
 create policy "staff manage order items" on public.order_items for all to authenticated
-  using (public.has_role('sales')) with check (public.has_role('sales'));
+  using (public.has_role('orders')) with check (public.has_role('orders'));
 drop policy if exists "staff see order items" on public.order_items;
 create policy "staff see order items" on public.order_items for select to authenticated
   using (exists (select 1 from public.orders o where o.id = order_id));
@@ -1369,6 +1417,7 @@ revoke execute on function public._restock_order(uuid) from public, anon, authen
 revoke execute on function public._mark_sold(uuid, int) from public, anon, authenticated;
 revoke execute on function public._require_staff() from public, anon;
 revoke execute on function public._require_role(text) from public, anon;
+revoke execute on function public._require_any(text[]) from public, anon;
 revoke execute on function public._log(text, text, uuid, uuid) from public, anon, authenticated;
 revoke execute on function public._keep_an_owner() from public, anon, authenticated;
 revoke execute on function public.staff_add(text, text, text, text[]) from public, anon;
@@ -1380,6 +1429,7 @@ grant execute on function public.staff_update(text, text, text[], boolean) to au
 grant execute on function public.staff_set_password(text, text) to authenticated;
 grant execute on function public.staff_remove(text) to authenticated;
 grant execute on function public.has_role(text) to authenticated;
+grant execute on function public.has_any(text[]) to authenticated;
 grant execute on function public.my_staff() to authenticated;
 revoke execute on function public.approve_toys(uuid[]) from public, anon;
 revoke execute on function public.set_order_status(uuid, text) from public, anon;
@@ -1414,11 +1464,12 @@ on conflict (id) do update set public = true;
 insert into storage.buckets (id, name, public) values ('raw', 'raw', false)
 on conflict (id) do nothing;
 
--- Stock staff add and change photos; everyone on staff can look at them.
+-- Uploading, review and stock staff add and change photos; everyone on
+-- staff can look at them.
 drop policy if exists "staff manage toy photos" on storage.objects;
 create policy "staff manage toy photos" on storage.objects for all to authenticated
-  using (bucket_id in ('toys', 'raw') and public.has_role('stock'))
-  with check (bucket_id in ('toys', 'raw') and public.has_role('stock'));
+  using (bucket_id in ('toys', 'raw') and public.has_any(array['upload', 'review', 'inventory']))
+  with check (bucket_id in ('toys', 'raw') and public.has_any(array['upload', 'review', 'inventory']));
 drop policy if exists "staff see toy photos" on storage.objects;
 create policy "staff see toy photos" on storage.objects for select to authenticated
   using (bucket_id in ('toys', 'raw') and public.is_staff());

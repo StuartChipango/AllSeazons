@@ -228,7 +228,7 @@ function soldOutPanel(t) {
 // Also used by the Stock page for a sold toy.
 export function relistPanel(t, done) {
   if (!t) return;
-  const priceOk = can('stock');
+  const priceOk = can('prices inventory');
   const body = openPanel(`
     <div class="toy-head"><img src="${esc(thumb(t))}" alt="" width="72" height="72">
       <div><h2>Relist ${esc(t.name)}</h2><p class="lead" style="margin:0">${esc(t.code)}</p></div></div>

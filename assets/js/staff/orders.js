@@ -86,7 +86,7 @@ function orderCard(o) {
   const items = [...o.order_items].sort((a, b) => a.id - b.id);
   const place = o.delivery_method === 'courier' ? `${o.town}${o.courier ? ' · ' + o.courier : ''}` : o.location === 'shop' ? 'In the shop' : 'Lusaka';
   const feeUnknown = o.delivery_method === 'courier' && o.delivery_fee === null;
-  const feeOpen = o.delivery_method === 'courier' && ['held', 'confirmed', 'paid', 'packed'].includes(o.status) && can('sales');
+  const feeOpen = o.delivery_method === 'courier' && ['held', 'confirmed', 'paid', 'packed'].includes(o.status) && can('orders');
   const actions = (NEXT[o.status] || []).map(([s, label, cls]) =>
     `<button class="btn small ${cls}" data-status="${s}" data-id="${o.id}">${label}</button>`).join('');
   const canCancel = !['cancelled', 'expired', 'delivered'].includes(o.status);
@@ -177,7 +177,7 @@ function render() {
   root.innerHTML = `
     <div class="page-head">
       <h1>Inbox</h1>
-      ${can('sales') ? '<a class="btn small ghost" href="#till">Till</a><a class="btn small ghost" href="#sale?wa">WhatsApp order</a>' : ''}
+      ${can('till') ? '<a class="btn small ghost" href="#till">Till</a>' : ''}${can('orders') ? '<a class="btn small ghost" href="#sale?wa">WhatsApp order</a>' : ''}
       ${picked.size ? `<a class="btn" href="sticker.html?ids=${stickerIds}" target="_blank" rel="noopener">Print ${picked.size} sticker${picked.size > 1 ? 's' : ''}</a>` : ''}
     </div>
     <div class="view-switch" role="tablist">

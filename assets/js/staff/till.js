@@ -37,7 +37,7 @@ function sums() {
 }
 const thumb = (t) => imageUrl(t.thumb_path || t.photo_path || t.image_path);
 const short = (label) => label.split(/\s*[&,/]\s*/)[0];
-const priceOk = () => can('stock');
+const priceOk = () => can('prices inventory');
 
 async function loadToys() {
   const out = [];
