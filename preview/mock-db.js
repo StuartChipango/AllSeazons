@@ -1,11 +1,10 @@
 // PREVIEW ONLY (branch promo-preview, never on main). Reads the real toys
 // from the shop's database, but keeps promos in this browser only
 // (localStorage), so nothing in the real shop changes.
-import { createClient } from '../assets/vendor/supabase.js';
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../assets/js/config.js';
+// "?real" so the page's import map does not send this back to the preview.
+import { supabase as real } from '../assets/js/db.js?real';
 import { promoPrice } from '../assets/js/lib.js';
 
-const real = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
 export const configured = true;
 document.documentElement.dataset.mock = 'on';
 
