@@ -142,19 +142,19 @@
 }
 .promo-tag .label {
   background: var(--promo); color: #fff; border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
-  font: 700 15px/1.05 var(--display); padding: 7px 13px; white-space: nowrap;
+  font: 700 16.5px/1.05 var(--display); padding: 8px 14px; white-space: nowrap;
 }
-.promo-tag .face { position: relative; z-index: 1; flex: none; width: 60px; height: auto; margin: -16px -24px -10px -6px; }
-.promo-tag.with-face .label { padding-left: 28px; }
+.promo-tag .face { position: relative; z-index: 1; flex: none; width: 70px; height: auto; margin: -20px -28px -12px -8px; }
+.promo-tag.with-face .label { padding-left: 32px; }
 /* Narrow phones: the words go on two lines so the tag stays on the card. */
 @container (max-width: 200px) {
-  .promo-tag .label { white-space: normal; width: min-content; border-radius: 16px; font-size: 14px; padding: 5px 10px; }
-  .promo-tag.with-face .label { padding-left: 24px; }
-  .promo-tag .face { width: 54px; margin-right: -22px; }
+  .promo-tag .label { white-space: normal; width: min-content; border-radius: 16px; font-size: 15px; padding: 5px 11px; }
+  .promo-tag.with-face .label { padding-left: 26px; }
+  .promo-tag .face { width: 60px; margin-right: -24px; }
 }
 .price.promo { color: var(--promo); }
 .price.promo s { color: var(--muted); font-weight: 600; font-size: 17px; text-decoration-color: var(--promo); text-decoration-thickness: 2.5px; }
-.card .price.promo s { font-size: 16px; }
+.card .price.promo s { font-size: 17px; }
 /* On the toy's own page the tag sits above its name. */
 .promo-line { margin: 14px 0 2px 6px; }
 .promo-line .promo-tag { position: static; display: inline-flex; transform: rotate(-3deg); }
