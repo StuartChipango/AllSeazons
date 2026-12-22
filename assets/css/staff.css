@@ -675,3 +675,7 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .promo-bar input, .promo-bar select { min-height: 38px; border-radius: 12px; }
 .promo-bar small { flex-basis: 100%; opacity: .85; }
 .story .in img { width: 40px; height: 40px; }
+/* The discount bar stays at the bottom of the screen while ticking toys. */
+#promoBar { position: sticky; bottom: 10px; z-index: 5; }
+#promoBar .bulkbar { position: static; }
+@media (max-width: 820px) { #promoBar { bottom: 96px; } }
