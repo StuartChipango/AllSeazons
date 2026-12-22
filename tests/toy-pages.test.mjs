@@ -37,3 +37,8 @@ test('sitemap lists the shop and each toy page', () => {
   assert.match(xml, /<loc>https:\/\/allseazons\.shop\/t\/AS-0042\/<\/loc><lastmod>2026-12-01<\/lastmod>/);
   assert.ok(!xml.includes('bad/code'));
 });
+
+test('a toy on a promo says so in its link preview', () => {
+  const html = toyPage({ ...toy, promo_label: 'Christmas Promo' }, DB);
+  assert.match(html, /og:description" content="Christmas Promo: Used, age 6 to 8, Disney \(was K200\)\./);
+});

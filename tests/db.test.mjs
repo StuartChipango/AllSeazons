@@ -53,6 +53,7 @@ before(async () => {
   await db.query(readFileSync(new URL('./fixtures/supabase-stub.sql', import.meta.url), 'utf8'));
   await db.query(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
   await db.query(readFileSync(new URL('../supabase/books.sql', import.meta.url), 'utf8'));
+  await db.query(readFileSync(new URL('../supabase/promos.sql', import.meta.url), 'utf8'));
   await db.query(`insert into staff(email, roles) values ('owner@allseazons.test', '{owner}')`);
   await db.query(`update towns set courier='Mazhandu', fee_small=60, fee_medium=90, fee_large=150 where name='Kitwe'`);
 });
@@ -680,4 +681,45 @@ test('settings: review links must be https', async () => {
   await assert.rejects(call(staff, `update settings set google_review_url = 'javascript:alert(1)' where id = 1`), /check/);
   const s = await call(anon, `select google_review_url, facebook_review_url from settings where id = 1`);
   assert.equal(s.facebook_review_url, 'https://www.facebook.com/allseazons/reviews');
+});
+
+test('promos: tagged toys get the promo price, the shop sees it, and ending the promo puts prices back', async () => {
+  const doll = await addToy({ name: 'Doll', price: 200, category: 'Dolls & Accessories' });
+  const car = await addToy({ name: 'Car', price: 100, sale_price: 80, is_special: true });
+  const other = await addToy({ name: 'Ball', price: 60 });
+  const p = await call(staff, `select promo_start('Christmas Promo', 'christmas') as id`);
+  const n = await call(staff, `select promo_add_toys($1, $2) as n`,
+    [p.id, JSON.stringify([{ id: doll.id, price: 150 }, { id: car.id, price: 75, face: 'elf' }])]);
+  assert.equal(n.n, 2);
+  assert.equal((await toy(doll.id)).sale_price, 150);
+  const c = await toy(car.id);
+  assert.equal(c.sale_price, 75);
+  assert.equal(c.is_special, false);
+  assert.equal(c.promo_face, 'elf');
+  assert.equal((await toy(other.id)).promo_id, null);
+  // The website reads the promo and the toy's promo.
+  const seen = await call(anon, `select label, theme from promos where id = $1`, [p.id]);
+  assert.equal(seen.label, 'Christmas Promo');
+  assert.equal((await call(anon, `select promo_id from toys where id = $1`, [doll.id])).promo_id, p.id);
+  // An order charges the promo price.
+  const placed = await place([{ toy_id: doll.id, qty: 1 }]);
+  const items = (await db.query('select price from order_items where toy_id = $1', [doll.id])).rows;
+  assert.equal(items[0].price, 150);
+  assert.ok(placed);
+  // A promo price must be below the normal price.
+  await assert.rejects(call(staff, `select promo_add_toys($1, $2)`, [p.id, JSON.stringify([{ id: other.id, price: 60 }])]), /lower than/);
+  // Only stock staff and owners can change promos; the website cannot.
+  await assert.rejects(call(anon, `select promo_add_toys($1, $2)`, [p.id, JSON.stringify([{ id: other.id, price: 10 }])]));
+  await assert.rejects(call(stranger, `select promo_end($1)`, [p.id]));
+  // Taking one toy off puts its normal price back.
+  await call(staff, `select promo_remove_toys($1)`, [[car.id]]);
+  assert.equal((await toy(car.id)).sale_price, null);
+  // Ending the promo puts every toy back and hides it from the website.
+  const ended = await call(staff, `select promo_end($1) as n`, [p.id]);
+  assert.equal(ended.n, 1);
+  const d = await toy(doll.id);
+  assert.equal(d.sale_price, null);
+  assert.equal(d.promo_id, null);
+  assert.equal((await anon(async () => (await db.query('select count(*)::int as n from promos where id = $1', [p.id])).rows[0])).n, 0);
+  await assert.rejects(call(staff, `select promo_add_toys($1, $2)`, [p.id, JSON.stringify([{ id: other.id, price: 10 }])]), /ended/);
 });

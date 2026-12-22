@@ -79,8 +79,9 @@ const pages = {
   books: () => import('./books.js'),
   receipt: () => import('./receipt.js'),
   till: () => import('./till.js'),
+  promo: () => import('./promo.js'),
 };
-const PAGE_FILES = { home: 'dashboard', upload: 'upload', review: 'review', orders: 'orders', stock: 'inventory', boxes: 'boxes', settings: 'settings', sale: 'sale', traffic: 'traffic', studio: 'studio', books: 'books', receipt: 'receipt', till: 'till' };
+const PAGE_FILES = { home: 'dashboard', upload: 'upload', review: 'review', orders: 'orders', stock: 'inventory', boxes: 'boxes', settings: 'settings', sale: 'sale', traffic: 'traffic', studio: 'studio', books: 'books', receipt: 'receipt', till: 'till', promo: 'promo' };
 
 // Right after an update a phone can hand back an empty or old copy of a
 // page's file ("mod.show is not a function"). Then fetch a fresh copy, and
@@ -102,7 +103,7 @@ async function loadPage(name) {
 }
 
 // Which tick each page needs (null = everyone).
-const NEEDS = { home: null, upload: 'upload', review: 'review', stock: 'inventory catalog', boxes: 'inventory', orders: 'orders', sale: 'orders', settings: null, traffic: 'owner', studio: 'posts', books: 'owner', receipt: 'receipts', till: 'till' };
+const NEEDS = { home: null, upload: 'upload', review: 'review', stock: 'inventory catalog', boxes: 'inventory', orders: 'orders', sale: 'orders', settings: null, traffic: 'owner', studio: 'posts', books: 'owner', receipt: 'receipts', till: 'till', promo: 'inventory' };
 const allowed = (name) => (name === 'home' && tillOnly() ? true : !NEEDS[name] || can(NEEDS[name]));
 
 let current = null;
@@ -114,7 +115,7 @@ async function route() {
   if (!pages[name] || !allowed(name)) name = 'home';
   if (name === 'home' && tillOnly()) name = 'till';
   // Snap, Review and Boxes sit under Stock on the phone's bottom tabs.
-  const parent = { upload: 'stock', review: 'stock', boxes: 'stock', sale: 'orders', till: tillOnly() ? 'home' : 'orders' }[name];
+  const parent = { upload: 'stock', review: 'stock', boxes: 'stock', promo: 'stock', sale: 'orders', till: tillOnly() ? 'home' : 'orders' }[name];
   $$('#nav a').forEach((a) => {
     if (a.dataset.nav === name || a.dataset.nav === parent) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');

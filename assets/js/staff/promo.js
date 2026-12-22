@@ -1,0 +1,257 @@
+// Promos (such as the Christmas Promo): start a promo, tick the toys that go
+// on it, choose the discount, and the new prices are worked out and shown
+// before anything changes. The website then shows the promo tag, the old
+// price crossed out and the new price. Ending the promo puts every toy back
+// to its normal price. The database checks the same "Stock list" tick
+// (supabase/promos.sql).
+import { esc, kwacha, PROMO_KINDS, promoPrice, promoFace } from '../lib.js';
+import { supabase, imageUrl, friendlyError } from '../db.js';
+import { shared } from './app.js';
+import { $, $$, toast, confirmBox, busy } from './ui.js';
+import { searchToys, wireSearchBox } from '../search.js';
+
+const COLUMNS = 'id,code,name,brand,category,audience,condition,age_range,price,sale_price,is_special,status,quantity,thumb_path,image_path,promo_id,promo_face';
+const SHOWN = 200;
+
+let root = null;
+let promos = [];
+let toys = [];
+let promoId = null; // the promo this page works on
+let missing = false; // the promos update is not in the database yet
+const picked = new Set();
+const view = { q: '', category: '', kind: 'percent', value: '25' };
+
+export async function show(main) {
+  root = main;
+  await shared.refresh();
+  await load();
+}
+export function leave() { root = null; }
+
+async function load() {
+  const p = await supabase.from('promos').select('*').order('created_at', { ascending: false });
+  missing = Boolean(p.error);
+  promos = p.data || [];
+  const all = [];
+  if (!missing) {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from('toys').select(COLUMNS).in('status', ['available', 'reserved'])
+        .order('approved_at', { ascending: false, nullsFirst: false }).range(from, from + 999);
+      if (error) throw error;
+      all.push(...data);
+      if (data.length < 1000) break;
+    }
+  }
+  toys = all;
+  const running = promos.filter((x) => x.active);
+  if (!running.some((x) => x.id === promoId)) promoId = running[0]?.id || null;
+  for (const id of [...picked]) if (!toys.some((t) => t.id === id && !t.promo_id)) picked.delete(id);
+  render();
+}
+
+const current = () => promos.find((x) => x.id === promoId && x.active) || null;
+const onPromo = (p) => toys.filter((t) => t.promo_id === p.id);
+const faceImg = (t, size = 34) => `<img class="promo-face" src="../assets/img/promo/${promoFace(t)}.svg" alt="${promoFace(t) === 'elf' ? 'Elf' : 'Santa'}" width="${size}" height="${size}">`;
+const tagPreview = (p, t = null) => `<span class="promo-preview">${p.theme === 'christmas' ? faceImg(t || {}, 40) : ''}<span>${esc(p.label)}</span></span>`;
+
+function render() {
+  if (!root) return;
+  if (missing) {
+    root.innerHTML = `
+      <div class="page-head"><h1>Promos</h1></div>
+      <div class="card-box"><h2>Promos are not switched on yet</h2>
+        <p class="sub">The database needs the promos update (supabase/promos.sql) first.</p></div>`;
+    return;
+  }
+  const p = current();
+  root.innerHTML = p ? runningHtml(p) : startHtml();
+  wire(p);
+}
+
+function startHtml() {
+  const ended = promos.filter((x) => !x.active).slice(0, 5);
+  return `
+    <div class="page-head"><h1>Promos</h1></div>
+    <p class="lead">A promo puts a tag on the toys you pick and lowers their price. The website shows the old price crossed out next to the new one.</p>
+    <form class="card-box" id="startForm">
+      <h2>Start a promo</h2>
+      <label class="field"><span>Name on the tag</span><input type="text" name="label" maxlength="40" required value="Christmas Promo"></label>
+      <label class="check-line"><input type="checkbox" name="christmas" checked> Santa and the elf on the tag</label>
+      <div class="row-actions"><button class="btn go" type="submit">Start the promo</button></div>
+    </form>
+    ${ended.length ? `<h2 class="promo-h">Promos that ended</h2>
+      <div class="list">${ended.map((x) => `<div class="item-row promo-old"><span></span><span></span><div><div class="nm">${esc(x.label)}</div>
+        <div class="mt">Ended ${esc(new Date(x.ended_at || x.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }))}</div></div><span></span></div>`).join('')}</div>` : ''}`;
+}
+
+function runningHtml(p) {
+  const on = onPromo(p);
+  const running = promos.filter((x) => x.active);
+  return `
+    <div class="page-head"><h1>Promos</h1>
+      ${running.length > 1 ? `<select id="pickPromo">${running.map((x) => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select>` : ''}
+      <button class="btn ghost small" id="newPromo">Start another promo</button></div>
+    <div class="card-box promo-now">
+      <div class="promo-now-top">${tagPreview(p, on[0])}<span class="sub">${on.length} toy${on.length === 1 ? '' : 's'} on it</span></div>
+      <a class="btn ghost small" href="../" target="_blank" rel="noopener">See it on the website</a>
+      <button class="btn danger small" id="endPromo">End the promo</button>
+    </div>
+
+    <h2 class="promo-h">On the ${esc(p.label)} (${on.length})</h2>
+    ${on.length ? `<div class="list">${on.map((t) => `
+      <div class="item-row promo-row" data-id="${t.id}">
+        ${p.theme === 'christmas' ? `<button type="button" class="face-btn" data-face="${t.id}" title="Swap Santa and the elf">${faceImg(t)}</button>` : '<span></span>'}
+        <img src="${esc(imageUrl(t.thumb_path || t.image_path))}" alt="" loading="lazy" decoding="async">
+        <div><div class="nm">${esc(t.name)}</div><div class="mt">${esc(t.code)}${t.category ? ' · ' + esc(t.category) : ''}</div></div>
+        <div class="promo-price"><b>${kwacha(t.sale_price)}</b> <s>${kwacha(t.price)}</s>
+          <button type="button" class="btn ghost small" data-remove="${t.id}">Take off</button></div>
+      </div>`).join('')}</div>` : '<p class="lead">No toys yet. Tick toys below and choose the discount.</p>'}
+
+    <h2 class="promo-h">Add toys</h2>
+    <div class="toolbar">
+      <input type="search" id="pq" placeholder="Search toys: teddy, car, AS-0012…" value="${esc(view.q)}" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn small search-go" type="button" id="pqGo">Search</button>
+      <select id="pCat"><option value="">All types</option>${shared.categories.map((c) => `<option ${view.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <button class="btn ghost small" type="button" id="tickShown">Tick all shown</button>
+    </div>
+    <div id="pickList"></div>
+    <div id="promoBar"></div>`;
+}
+
+function candidates() {
+  let list = toys.filter((t) => !t.promo_id && (!view.category || t.category === view.category));
+  if (view.q) list = searchToys(list, view.q).toys;
+  return list;
+}
+
+// The new price for a toy with the discount chosen in the bar.
+const newPrice = (t) => promoPrice(t.price, view.kind, view.value);
+
+function drawPickList() {
+  const box = $('#pickList', root);
+  if (!box) return;
+  const list = candidates();
+  box.innerHTML = `
+    <p class="lead" style="margin:0 0 10px">${list.length} toy${list.length === 1 ? '' : 's'}${picked.size ? ` · ${picked.size} ticked` : ''}</p>
+    <div class="list">${list.slice(0, SHOWN).map((t) => {
+      const np = picked.has(t.id) ? newPrice(t) : null;
+      const special = t.sale_price !== null && t.sale_price < t.price;
+      return `
+      <label class="item-row promo-pick" data-id="${t.id}">
+        <input type="checkbox" data-pick="${t.id}" ${picked.has(t.id) ? 'checked' : ''} aria-label="Tick ${esc(t.name)}">
+        <img src="${esc(imageUrl(t.thumb_path || t.image_path))}" alt="" loading="lazy" decoding="async">
+        <div><div class="nm">${esc(t.name)}</div><div class="mt">${esc(t.code)}${t.category ? ' · ' + esc(t.category) : ''}${special ? ` · now special at ${kwacha(t.sale_price)}` : ''}</div></div>
+        <div class="promo-price">${picked.has(t.id)
+          ? (np === null ? `<span class="warn-text">Discount too small</span><br><span>${kwacha(t.price)}</span>` : `<b>${kwacha(np)}</b> <s>${kwacha(t.price)}</s>`)
+          : `<span>${kwacha(t.price)}</span>`}</div>
+      </label>`;
+    }).join('')}
+    ${list.length > SHOWN ? `<p class="lead">Showing the first ${SHOWN}. Search or pick a type to find others.</p>` : ''}</div>`;
+  $$('[data-pick]', box).forEach((c) => c.onchange = () => {
+    if (c.checked) picked.add(c.dataset.pick); else picked.delete(c.dataset.pick);
+    drawPickList();
+    drawBar();
+  });
+}
+
+function drawBar() {
+  const bar = $('#promoBar', root);
+  const p = current();
+  if (!bar || !p) return;
+  if (!picked.size) { bar.innerHTML = ''; return; }
+  const chosen = toys.filter((t) => picked.has(t.id));
+  const ok = chosen.filter((t) => newPrice(t) !== null);
+  bar.innerHTML = `
+    <div class="bulkbar promo-bar">
+      <strong>${picked.size} ticked</strong>
+      <select id="pKind" aria-label="Kind of discount">${Object.entries(PROMO_KINDS).map(([k, l]) => `<option value="${k}" ${view.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <input type="number" id="pValue" min="1" inputmode="numeric" value="${esc(view.value)}" aria-label="Discount" style="width:90px">
+      <button class="btn small" id="applyPromo" ${ok.length ? '' : 'disabled'}>Put ${ok.length} on ${esc(p.label)}</button>
+      <button class="btn small" id="clearPicks">Clear</button>
+      ${view.kind === 'percent' ? '<small>Prices are rounded to the nearest K5.</small>' : ''}
+    </div>`;
+  const kind = $('#pKind', bar);
+  const value = $('#pValue', bar);
+  kind.onchange = () => { view.kind = kind.value; drawPickList(); drawBar(); };
+  // Redraw the prices as they type, but keep the box in place.
+  value.oninput = () => { view.value = value.value; drawPickList(); refreshApply(); };
+  $('#clearPicks', bar).onclick = () => { picked.clear(); drawPickList(); drawBar(); };
+  $('#applyPromo', bar).onclick = (e) => apply(e.currentTarget);
+}
+
+function refreshApply() {
+  const p = current();
+  const btn = $('#applyPromo', root);
+  if (!btn || !p) return;
+  const ok = toys.filter((t) => picked.has(t.id) && newPrice(t) !== null).length;
+  btn.textContent = `Put ${ok} on ${p.label}`;
+  btn.disabled = !ok;
+}
+
+async function apply(btn) {
+  const p = current();
+  const chosen = toys.filter((t) => picked.has(t.id));
+  const items = chosen.map((t) => ({ id: t.id, price: newPrice(t) })).filter((x) => x.price !== null);
+  const skipped = chosen.length - items.length;
+  if (!items.length) return;
+  busy(btn, true, 'Saving…');
+  const { data, error } = await supabase.rpc('promo_add_toys', { p_promo: p.id, p_items: items });
+  busy(btn, false);
+  if (error) return toast(friendlyError(error), true);
+  picked.clear();
+  toast(`${data} toy${data === 1 ? ' is' : 's are'} on the ${p.label}.${skipped ? ` ${skipped} left out: the discount was too small for them.` : ''}`);
+  await load();
+}
+
+function wire(p) {
+  const start = $('#startForm', root);
+  if (start) {
+    start.onsubmit = async (e) => {
+      e.preventDefault();
+      const f = new FormData(start);
+      const btn = start.querySelector('button[type=submit]');
+      busy(btn, true, 'Starting…');
+      const { data, error } = await supabase.rpc('promo_start', { p_label: String(f.get('label') || '').trim(), p_theme: f.get('christmas') ? 'christmas' : 'plain' });
+      busy(btn, false);
+      if (error) return toast(friendlyError(error), true);
+      promoId = data;
+      await load();
+    };
+    return;
+  }
+  if (!p) return;
+  $('#pickPromo', root)?.addEventListener('change', (e) => { promoId = e.target.value; render(); });
+  $('#newPromo', root).onclick = () => { promoId = null; root.innerHTML = startHtml(); wire(null); };
+  $('#endPromo', root).onclick = async () => {
+    const n = onPromo(p).length;
+    if (!await confirmBox(`End the ${p.label}? ${n} toy${n === 1 ? '' : 's'} go back to the normal price and the tag comes off the website.`, { ok: 'End the promo', danger: true })) return;
+    const { error } = await supabase.rpc('promo_end', { p_promo: p.id });
+    if (error) return toast(friendlyError(error), true);
+    toast(`The ${p.label} has ended. Prices are back to normal.`);
+    promoId = null;
+    await load();
+  };
+  $$('[data-remove]', root).forEach((b) => b.onclick = async () => {
+    busy(b, true, '…');
+    const { error } = await supabase.rpc('promo_remove_toys', { p_ids: [b.dataset.remove] });
+    if (error) { busy(b, false); return toast(friendlyError(error), true); }
+    await load();
+  });
+  $$('[data-face]', root).forEach((b) => b.onclick = async () => {
+    const t = toys.find((x) => x.id === b.dataset.face);
+    const next = promoFace(t) === 'santa' ? 'elf' : 'santa';
+    const { error } = await supabase.rpc('promo_set_face', { p_id: t.id, p_face: next });
+    if (error) return toast(friendlyError(error), true);
+    t.promo_face = next;
+    b.innerHTML = faceImg(t);
+  });
+  wireSearchBox($('#pq', root), (v) => { view.q = v; drawPickList(); }, { button: $('#pqGo', root) });
+  $('#pCat', root).onchange = (e) => { view.category = e.target.value; drawPickList(); };
+  $('#tickShown', root).onclick = () => {
+    for (const t of candidates().slice(0, SHOWN)) picked.add(t.id);
+    drawPickList();
+    drawBar();
+  };
+  drawPickList();
+  drawBar();
+}

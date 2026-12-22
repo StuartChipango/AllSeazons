@@ -58,6 +58,43 @@ export const waitsAtShop = (method) => method !== 'courier';
 
 export const isSpecial = (toy) => Boolean(toy.is_special) || ((toy.sale_price ?? null) !== null && toy.sale_price < toy.price);
 
+// ---- Promos (such as the Christmas Promo): staff pick toys and a discount.
+// The promo price of a toy from its normal price. kind: 'percent' (25 = 25%
+// off), 'amount' (K off) or 'price' (the new price itself). Percent prices
+// are rounded to the nearest K5 so they look tidy (K130 at 25% off = K100,
+// not K97.50). Returns null when the result would not be below the normal
+// price (the discount is too small for that toy).
+export const PROMO_KINDS = { percent: '% off', amount: 'K off', price: 'New price' };
+export function promoPrice(price, kind, value) {
+  const p = Number(price);
+  const v = Number(value);
+  if (!Number.isFinite(p) || !Number.isFinite(v) || v <= 0 || p <= 0) return null;
+  let out;
+  if (kind === 'percent') {
+    if (v >= 100) return null;
+    out = Math.round((p * (100 - v)) / 100 / 5) * 5;
+  } else if (kind === 'amount') out = p - v;
+  else if (kind === 'price') out = v;
+  else return null;
+  out = Math.max(0, Math.round(out));
+  return out < p ? out : null;
+}
+// The promo a toy is on, if it shows a promo price right now.
+export function toyPromo(toy, promos) {
+  if (!toy?.promo_id || !promos) return null;
+  const promo = promos instanceof Map ? promos.get(toy.promo_id) : promos.find((x) => x.id === toy.promo_id);
+  if (!promo || promo.active === false) return null;
+  if ((toy.sale_price ?? null) === null || toy.sale_price >= toy.price) return null;
+  return promo;
+}
+// The face on a Christmas tag: staff can choose it; otherwise soft,
+// baby, doll and pretend-play toys get the elf, and the rest get Santa.
+const ELF_KINDS = /doll|soft|plush|baby|toddler|pretend/i;
+export function promoFace(toy) {
+  if (toy?.promo_face === 'santa' || toy?.promo_face === 'elf') return toy.promo_face;
+  return ELF_KINDS.test(toy?.category || '') ? 'elf' : 'santa';
+}
+
 // A sold-out toy that staff put back on sale shows a small "New stock" tag
 // for this many days.
 export const NEW_STOCK_DAYS = 14;

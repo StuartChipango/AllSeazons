@@ -101,6 +101,7 @@ function render() {
       ${can('upload') ? '<a class="story" href="#upload"><div class="ring"><div class="in">📷</div></div>Snap</a>' : ''}
       ${can('review') ? `<a class="story ${toys.some((t) => t.status === 'review') ? '' : 'quiet'}" href="#review"><div class="ring"><div class="in">${toys.filter((t) => t.status === 'review').length}</div></div>Review</a>` : ''}
       ${can('inventory') ? '<a class="story quiet" href="#boxes"><div class="ring"><div class="in">📦</div></div>Boxes</a>' : ''}
+      ${can('inventory') ? `<a class="story ${toys.some((t) => t.promo_id) ? '' : 'quiet'}" href="#promo"><div class="ring"><div class="in"><img src="../assets/img/promo/santa.svg" alt="" width="38" height="38"></div></div>Promos</a>` : ''}
 `;
   $('#invBody', root).innerHTML = `
     <p class="lead" style="margin:0 0 10px">${found.close ? `No toy matches every word of “${esc(filter.q)}”. Closest: ` : ''}${list.length} toy${list.length === 1 ? '' : 's'}${value ? ` · shop value ${kwacha(value)}` : ''}</p>

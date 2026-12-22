@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   kwacha, waNumber, waLink, waChatLink, parcelSize, courierFee, courierEstimate, orderMessage, priceBands, parseCsv, toCsv,
   legacyRowToToy, nameFromFile, effectivePrice, isSpecial, deliveryLine, packLabels, labelKey, parseFocus,
-  storagePolicy, upsellPicks,
+  storagePolicy, upsellPicks, promoPrice, toyPromo, promoFace,
 } from '../assets/js/lib.js';
 
 test('kwacha amounts', () => {
@@ -224,4 +224,29 @@ test('waChatLink opens the customer chat directly, WhatsApp Business first on An
   const a = waChatLink('0977 123 456', 'Hi & bye', { android: true });
   assert.ok(a.startsWith('intent://send/?phone=260977123456&text=Hi%20%26%20bye#Intent;scheme=whatsapp;package=com.whatsapp.w4b;'));
   assert.ok(a.endsWith(`S.browser_fallback_url=${encodeURIComponent(web)};end`));
+});
+
+test('promo prices: percent rounds to K5, K off, a set price, and too-small discounts', () => {
+  assert.equal(promoPrice(200, 'percent', 25), 150);
+  assert.equal(promoPrice(130, 'percent', 25), 100); // 97.50 -> K100
+  assert.equal(promoPrice(100, 'amount', 30), 70);
+  assert.equal(promoPrice(100, 'price', 80), 80);
+  assert.equal(promoPrice(20, 'percent', 10), null); // K18 rounds back up to K20
+  assert.equal(promoPrice(100, 'price', 100), null);
+  assert.equal(promoPrice(100, 'percent', 100), null);
+  assert.equal(promoPrice(100, 'percent', ''), null);
+  assert.equal(promoPrice(50, 'amount', 80), 0);
+});
+
+test('promo tag: only on a running promo with a lower price; Santa or the elf by kind of toy', () => {
+  const promos = [{ id: 'p1', label: 'Christmas Promo', theme: 'christmas', active: true }, { id: 'p2', label: 'Old', active: false }];
+  assert.equal(toyPromo({ promo_id: 'p1', price: 200, sale_price: 150 }, promos).label, 'Christmas Promo');
+  assert.equal(toyPromo({ promo_id: 'p1', price: 200, sale_price: null }, promos), null);
+  assert.equal(toyPromo({ promo_id: 'p2', price: 200, sale_price: 150 }, promos), null);
+  assert.equal(toyPromo({ promo_id: 'p1', price: 200, sale_price: 150 }, new Map([['p1', promos[0]]])).id, 'p1');
+  assert.equal(toyPromo({ price: 200, sale_price: 150 }, promos), null);
+  assert.equal(promoFace({ category: 'Soft Toys' }), 'elf');
+  assert.equal(promoFace({ category: 'Dolls & Accessories' }), 'elf');
+  assert.equal(promoFace({ category: 'Cars & Vehicles' }), 'santa');
+  assert.equal(promoFace({ category: 'Soft Toys', promo_face: 'santa' }), 'santa');
 });

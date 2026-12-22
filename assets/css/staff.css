@@ -655,3 +655,23 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .owner-only ul { margin: 6px 0 0; padding-left: 20px; font-size: 14px; }
 .my-access { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .my-access small { color: var(--muted); }
+
+/* Promos page (such as the Christmas Promo) */
+.promo-h { font-size: 20px; margin: 22px 0 10px; }
+.promo-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.promo-now-top { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+.promo-preview { display: inline-flex; align-items: center; transform: rotate(-3deg); }
+.promo-preview > span { background: #d02030; color: #fff; border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
+  font: 700 17px/1 var(--display); padding: 8px 14px; white-space: nowrap; }
+.promo-preview .promo-face { width: 52px; height: auto; position: relative; z-index: 1; margin-right: -20px; }
+.promo-preview .promo-face + span { padding-left: 26px; }
+.promo-price { text-align: right; display: grid; gap: 4px; justify-items: end; }
+.promo-price b { color: #d02030; font: 700 18px var(--display); }
+.promo-price s { color: var(--muted); text-decoration-color: #d02030; text-decoration-thickness: 2px; }
+.face-btn { width: 44px; height: 44px; padding: 0; border: 2px solid var(--ink); border-radius: 12px; background: #fff; cursor: pointer; display: grid; place-items: center; }
+.face-btn img { width: 36px; height: 36px; }
+.item-row.promo-row, .item-row.promo-pick { grid-template-columns: 44px 64px 1fr auto; }
+.item-row.promo-pick { grid-template-columns: 28px 64px 1fr auto; }
+.promo-bar input, .promo-bar select { min-height: 38px; border-radius: 12px; }
+.promo-bar small { flex-basis: 100%; opacity: .85; }
+.story .in img { width: 40px; height: 40px; }

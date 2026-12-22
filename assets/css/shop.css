@@ -127,6 +127,40 @@
 /* Small "New stock" tag on a toy staff relisted in the last 14 days. */
 .ribbon.fresh, .tag.fresh { background: #2fbf71; color: #fff; }
 .card.is-sold .pic img, .card.is-hold .pic img { filter: grayscale(0.35); opacity: 0.8; }
+
+/* Promo (such as the Christmas Promo): a big red tag with Santa or the elf
+   over the card's top corner, reaching past the card's edge. The card lets
+   it show outside (no clipping), so the photo keeps the rounded corners. */
+.card { container-type: inline-size; }
+.card.is-promo { overflow: visible; content-visibility: visible; z-index: 1; }
+.card.is-promo .pic { border-radius: calc(var(--radius) - 2.5px) calc(var(--radius) - 2.5px) 0 0; }
+.card.is-promo .cond { top: auto; bottom: 8px; }
+.card.is-promo .more { left: auto; right: 8px; }
+.promo-tag {
+  position: absolute; z-index: 3; left: -8px; top: -10px; display: flex; align-items: center;
+  transform: rotate(-4deg); transform-origin: 0 50%; pointer-events: none;
+}
+.promo-tag .label {
+  background: var(--promo); color: #fff; border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
+  font: 700 15px/1.05 var(--display); padding: 7px 13px; white-space: nowrap;
+}
+.promo-tag .face { position: relative; z-index: 1; flex: none; width: 60px; height: auto; margin: -16px -24px -10px -6px; }
+.promo-tag.with-face .label { padding-left: 28px; }
+/* Narrow phones: the words go on two lines so the tag stays on the card. */
+@container (max-width: 200px) {
+  .promo-tag .label { white-space: normal; width: min-content; border-radius: 16px; font-size: 14px; padding: 5px 10px; }
+  .promo-tag.with-face .label { padding-left: 24px; }
+  .promo-tag .face { width: 54px; margin-right: -22px; }
+}
+.price.promo { color: var(--promo); }
+.price.promo s { color: var(--muted); font-weight: 600; font-size: 17px; text-decoration-color: var(--promo); text-decoration-thickness: 2.5px; }
+.card .price.promo s { font-size: 16px; }
+/* On the toy's own page the tag sits above its name. */
+.promo-line { margin: 14px 0 2px 6px; }
+.promo-line .promo-tag { position: static; display: inline-flex; transform: rotate(-3deg); }
+.promo-line .promo-tag .label { font-size: 19px; padding: 8px 16px; }
+.promo-line .promo-tag.with-face .label { padding-left: 34px; }
+.promo-line .promo-tag .face { width: 74px; margin: -18px -30px -12px 0; }
 .more {
   position: absolute; left: 8px; bottom: 8px; z-index: 2; padding: 2px 8px; border-radius: 9px;
   background: rgba(26, 20, 36, 0.78); color: #fff; font: 600 13px var(--display);

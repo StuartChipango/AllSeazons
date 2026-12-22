@@ -11,7 +11,7 @@
 import { readFile, writeFile, mkdir, readdir, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { esc, kwacha, effectivePrice, CONDITIONS } from '../assets/js/lib.js';
+import { esc, kwacha, effectivePrice, toyPromo, CONDITIONS } from '../assets/js/lib.js';
 
 export const SITE = 'https://allseazons.shop';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -38,7 +38,9 @@ export function toyDescription(toy) {
   if (toy.age_range) bits.push(`age ${ageWords(toy.age_range)}`);
   if (toy.brand) bits.push(toy.brand);
   const was = toy.sale_price !== null && toy.sale_price !== undefined && toy.sale_price < toy.price ? ` (was ${kwacha(toy.price)})` : '';
-  return `${bits.join(', ')}${was}. Tap to see it at All Seazons Play and order on WhatsApp. Pickup or delivery in Lusaka, courier across Zambia.`;
+  // A toy on a promo (such as the Christmas Promo) says so first.
+  const promo = toy.promo_label ? `${toy.promo_label}: ` : '';
+  return `${promo}${bits.join(', ')}${was}. Tap to see it at All Seazons Play and order on WhatsApp. Pickup or delivery in Lusaka, courier across Zambia.`;
 }
 
 export function toyPage(toy, supabaseUrl) {
@@ -99,17 +101,26 @@ async function readConfig() {
   return { url: pick('SUPABASE_URL'), key: pick('SUPABASE_ANON_KEY') };
 }
 
-async function fetchToys({ url, key }) {
-  const q = `select=${COLUMNS}&status=in.(available,reserved)&order=approved_at.desc.nullslast&limit=2000`;
+async function fetchToys({ url, key }, columns = `${COLUMNS},promo_id`) {
+  const q = `select=${columns}&status=in.(available,reserved)&order=approved_at.desc.nullslast&limit=2000`;
   const res = await fetch(`${url}/rest/v1/toys?${q}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+  // Before the promos update is in the database there is no promo_id yet.
+  if (res.status === 400 && columns !== COLUMNS) return fetchToys({ url, key }, COLUMNS);
   if (!res.ok) throw new Error(`Could not read toys: HTTP ${res.status} ${await res.text()}`);
   return res.json();
+}
+
+// Promos running now; none when the promos table is not there yet.
+async function fetchPromos({ url, key }) {
+  const res = await fetch(`${url}/rest/v1/promos?select=id,label,theme,active&active=eq.true`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+  return res.ok ? res.json() : [];
 }
 
 export async function main() {
   const cfg = await readConfig();
   if (!cfg.url || !cfg.key || cfg.url.includes('YOUR-PROJECT-ID')) throw new Error('assets/js/config.js has no database address');
-  const toys = await fetchToys(cfg);
+  const [toys, promos] = await Promise.all([fetchToys(cfg), fetchPromos(cfg)]);
+  for (const toy of toys) toy.promo_label = toyPromo(toy, promos)?.label || null;
   const dir = path.join(ROOT, 't');
   await mkdir(dir, { recursive: true });
   const keep = new Set();

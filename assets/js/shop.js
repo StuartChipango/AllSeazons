@@ -1,12 +1,12 @@
 import { supabase, imageUrl, friendlyError, configured } from './db.js';
 import {
-  esc, kwacha, effectivePrice, isSpecial, isNewStock, courierEstimate, waLink, orderMessage,
+  esc, kwacha, effectivePrice, isSpecial, isNewStock, toyPromo, promoFace, courierEstimate, waLink, orderMessage,
   CONDITIONS, AGES, PAYMENTS, timeLabel, storagePolicy, waitsAtShop, upsellPicks, shopLink, readShopLink,
 } from './lib.js';
 import { track } from './track.js';
 import { scoreToy, searchToys, wireSearchBox } from './search.js';
 
-const TOY_COLUMNS = 'id,code,name,audience,condition,category,age_range,brand,description,price,sale_price,is_special,is_featured,quantity,status,image_path,photo_path,thumb_path,media,created_at,approved_at,sold_at,restocked_at';
+const TOY_COLUMNS = 'id,code,name,audience,condition,category,age_range,brand,description,price,sale_price,is_special,is_featured,quantity,status,image_path,photo_path,thumb_path,media,created_at,approved_at,sold_at,restocked_at,promo_id,promo_face';
 const $ = (sel) => document.querySelector(sel);
 
 const state = {
@@ -14,6 +14,8 @@ const state = {
   sold: [],
   settings: { whatsapp_number: '', hold_minutes: 120, medium_from: 2, large_from: 5 },
   towns: [],
+  // Promos running now (such as the Christmas Promo), by id.
+  promos: new Map(),
   filter: { who: '', condition: '', budget: 0, category: '', age: '', q: '', sort: 'new' },
   // A hand-picked catalog opened from a link: { title, note, codes }.
   catalog: null,
@@ -62,14 +64,21 @@ async function loadAll() {
   }
   $('#footWa').href = waLink(state.settings.whatsapp_number, 'Hi All Seazons!');
   $('#topWa').href = $('#footWa').href;
-  await loadToys();
+  await Promise.all([loadPromos(), loadToys()]);
   openFromHash();
 }
 
 // Columns the database may not have yet (until the latest schema is run):
 // the shop then loads without them instead of showing an error.
-const NEWER_COLUMNS = ['media', 'thumb_path', 'is_featured', 'restocked_at'];
+const NEWER_COLUMNS = ['media', 'thumb_path', 'is_featured', 'restocked_at', 'promo_id', 'promo_face'];
 let columnsInUse = TOY_COLUMNS;
+
+// Promos running now. Before the promos table exists this just finds none.
+async function loadPromos() {
+  const { data, error } = await supabase.from('promos').select('id,label,theme,active').eq('active', true);
+  state.promos = new Map((error ? [] : data || []).map((p) => [p.id, p]));
+}
+const promoOf = (t) => toyPromo(t, state.promos);
 
 // The Sold section is only fetched when someone opens it.
 let soldLoaded = false;
@@ -120,6 +129,7 @@ function subscribeLive() {
   if (!configured) return;
   supabase.channel('shop-toys')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'toys' }, onToyChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'promos' }, () => loadPromos().then(render))
     .subscribe();
   setInterval(() => { if (!document.hidden) loadToys(); }, 120_000);
   let hiddenAt = 0;
@@ -254,7 +264,16 @@ function sorted(list) {
 
 function priceHtml(t) {
   const p = effectivePrice(t);
-  return `<span class="price">${kwacha(p)}${p < t.price ? `<s>${kwacha(t.price)}</s>` : ''}</span>`;
+  const promo = promoOf(t) ? ' promo' : '';
+  return `<span class="price${promo}">${kwacha(p)}${p < t.price ? `<s><span class="sr-only">was </span>${kwacha(t.price)}</s>` : ''}</span>`;
+}
+
+// The promo tag: the promo's name, with Santa or the elf on a Christmas
+// promo. It sits over the card's top corner and reaches past its edge.
+const promoFaceImg = (t, promo) => promo.theme === 'christmas'
+  ? `<img class="face" src="assets/img/promo/${promoFace(t)}.svg" alt="" width="64" height="62" decoding="async">` : '';
+function promoTagHtml(t, promo, hidden = true) {
+  return `<span class="promo-tag ${promo.theme === 'christmas' ? 'with-face' : ''}"${hidden ? ' aria-hidden="true"' : ''}>${promoFaceImg(t, promo)}<span class="label">${esc(promo.label)}</span></span>`;
 }
 
 // The website shows the plain photo; the framed picture is for social media.
@@ -284,14 +303,17 @@ const addButton = (id, added) => `<button class="add ${added ? 'in-cart' : ''}" 
 function cardHtml(t) {
   const sold = t.status === 'sold';
   const hold = t.status === 'reserved';
+  const promo = !sold && promoOf(t);
   const ribbon = sold ? '<span class="ribbon sold">Sold</span>'
     : hold ? '<span class="ribbon hold">On hold</span>'
+    : promo ? ''
     : isNewStock(t) ? '<span class="ribbon fresh">New stock</span>'
     : isSpecial(t) ? '<span class="ribbon">Special</span>' : '';
   const button = sold || hold ? '' : addButton(t.id, inCart(t.id));
   return `
-    <article class="card for-${esc(t.audience || 'neutral')} ${sold ? 'is-sold' : ''} ${hold ? 'is-hold' : ''}" data-id="${t.id}">
-      <button class="pic" data-open="${t.id}" aria-label="See ${esc(t.name)}">
+    <article class="card for-${esc(t.audience || 'neutral')} ${sold ? 'is-sold' : ''} ${hold ? 'is-hold' : ''} ${promo ? 'is-promo' : ''}" data-id="${t.id}">
+      ${promo ? promoTagHtml(t, promo) : ''}
+      <button class="pic" data-open="${t.id}" aria-label="See ${esc(t.name)}${promo ? ', ' + esc(promo.label) : ''}">
         ${ribbon}<span class="cond ${t.condition === 'new' ? 'new' : ''}">${esc(CONDITIONS[t.condition] || 'Used')}</span>
         ${moreHtml(t)}
         <img src="${esc(thumbUrl(t))}" alt="${esc(t.name)}" loading="lazy" decoding="async" width="480" height="480">
@@ -537,6 +559,7 @@ function openToy(t) {
   $('#toyBody').innerHTML = `
     <div class="inner toy-detail">
       ${galleryHtml(t)}
+      ${!sold && promoOf(t) ? `<div class="promo-line">${promoTagHtml(t, promoOf(t), false)}</div>` : ''}
       <h2 id="toyTitle">${esc(t.name)}</h2>
       ${sold ? '<p><strong>Sold.</strong> Ask us on WhatsApp if you want something similar.</p>' : priceHtml(t)}
       ${hold ? '<p><strong>On hold</strong> for another customer. It may come back soon.</p>' : ''}
