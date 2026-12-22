@@ -7,6 +7,7 @@ import { promoPrice } from '../assets/js/lib.js';
 
 const real = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
 export const configured = true;
+document.documentElement.dataset.mock = 'on';
 
 const KEY = 'as-promo-preview-v1';
 const st = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } })() || { promos: [], toys: {}, seeded: false };
