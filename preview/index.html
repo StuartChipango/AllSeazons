@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <base href="../">
+  <script type="importmap">{"imports": {"assets/js/db.js": "preview/mock-db.js", "assets/js/track.js": "preview/noop-track.js"}}</script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>All Seazons Play · Toy shop in Lusaka · Pre-loved and new toys</title>
+  <meta name="description" content="Pre-loved and new toys from K30. Visit our toy shop on Lilayi Road, Lusaka, Monday to Saturday 8 to 6, or order on WhatsApp for pickup, Yango delivery or courier across Zambia.">
+  <meta name="robots" content="noindex">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="All Seazons Play">
+  <meta property="og:url" content="https://allseazons.shop/">
+  <meta property="og:title" content="All Seazons Play">
+  <meta property="og:description" content="Pre-loved and new toys from K30. Order on WhatsApp.">
+  <meta property="og:image" content="https://allseazons.shop/assets/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <!-- The shop's details for Google. Keep them the same as the Google listing. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "ToyStore",
+    "name": "All Seazons Play",
+    "description": "Toy shop in Lusaka for quality pre-loved and new toys.",
+    "url": "https://allseazons.shop/",
+    "logo": "https://allseazons.shop/assets/img/icon-512.png",
+    "image": "https://allseazons.shop/assets/img/og.png",
+    "telephone": "+260762750240",
+    "address": {
+      "@type": "PostalAddress",
+      "streetAddress": "19/23 Lilayi Road, Lilayi",
+      "addressLocality": "Lusaka",
+      "postalCode": "10101",
+      "addressCountry": "ZM"
+    },
+    "openingHoursSpecification": [{
+      "@type": "OpeningHoursSpecification",
+      "dayOfWeek": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+      "opens": "08:00",
+      "closes": "18:00"
+    }],
+    "currenciesAccepted": "ZMW",
+    "areaServed": "Zambia"
+  }
+  </script>
+  <meta name="theme-color" content="#fff8ee">
+  <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+  <link rel="preload" href="assets/fonts/fredoka-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/css/base.css">
+  <link rel="stylesheet" href="assets/css/shop.css">
+</head>
+<body>
+<div style="position:sticky;top:0;z-index:50;background:#1a1424;color:#fff;font:600 14px/1.3 system-ui;padding:8px 12px;text-align:center">Preview: the Christmas Promo with sample prices. Nothing here changes your real shop. <a href="preview/staff.html" style="color:#f9bb16">Open the promo page</a></div>
+
+  <div class="announce" id="announce" hidden></div>
+
+  <header class="top">
+    <a class="brand" href="./" aria-label="All Seazons Play home"><img src="assets/img/logo.png" alt="All Seazons" width="120" height="63"></a>
+    <form class="search" role="search" action="javascript:void 0">
+      <label class="sr-only" for="search">Search toys</label>
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+      <input type="search" id="search" placeholder="Type a toy: teddy, car…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+      <button type="submit" class="search-go" id="searchGo">Search</button>
+    </form>
+    <a class="wa-btn" id="topWa" href="#" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.4 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2.1 1-2.4c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .5l-.3.5-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l2 1c.3.1.5.2.5.3.1.2.1.7-.1 1.3Z"/></svg>
+      <span>Help</span>
+    </a>
+  </header>
+
+  <main class="wrap">
+    <!-- How buying works, in one short line. -->
+    <ol class="steps" aria-label="How to buy">
+      <li><b>1</b>Tap <u>Buy</u></li>
+      <li><b>2</b>Send on WhatsApp</li>
+      <li><b>3</b>Then pay</li>
+    </ol>
+
+    <!-- Small filters: "All toys" stays put, the toy types slide sideways. -->
+    <section class="choose" id="choose" aria-label="Find a toy">
+      <div class="chip-line">
+        <div id="allChip"></div>
+        <div class="slider">
+          <div class="chips" id="cats" role="group" aria-label="Kind of toy"></div>
+          <button type="button" class="slide-arrow" data-scroller="cats" aria-label="More kinds of toy" hidden>›</button>
+        </div>
+      </div>
+      <div class="chip-line second">
+        <div class="slider">
+          <div class="chips" id="who" role="group" aria-label="Who is the toy for?"></div>
+          <button type="button" class="slide-arrow" data-scroller="who" aria-label="More choices" hidden>›</button>
+        </div>
+      </div>
+      <div class="more-panel" id="moreChoices" hidden>
+        <div class="pick-group"><h3>Age</h3><div class="taps" data-pick="age"></div></div>
+        <div class="pick-group"><h3>My budget</h3><div class="taps" data-pick="band"></div></div>
+        <div class="pick-group"><h3>Used or new</h3><div class="taps" data-pick="condition"></div></div>
+        <div class="pick-group"><h3>Show first</h3><div class="taps" data-pick="sort"></div></div>
+      </div>
+    </section>
+
+    <p class="status" id="status">Loading toys…</p>
+    <div id="sections" aria-live="polite"></div>
+  </main>
+
+  <!-- "There are more toys below": tap to scroll. Sits above the order bar. -->
+  <button type="button" class="more-below" id="moreBelow" hidden aria-label="Scroll down to see more toys">
+    <span>More toys</span>
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+  </button>
+
+  <button class="cart-bar" id="cartBtn" hidden aria-label="Open my order and finish it">
+    <span class="cart-words"><span><span id="cartCount">0</span> <span id="cartWord">toys</span> in my order</span><small>Tap here to finish</small></span>
+    <span class="cart-total" id="cartTotal"></span>
+  </button>
+
+  <footer class="foot">
+    <img src="assets/img/logo.png" alt="" width="90" height="47">
+    <p>All Seazons Play · Lusaka, Zambia</p>
+    <section class="visit" aria-labelledby="visitTitle">
+      <h2 id="visitTitle">Visit our toy shop</h2>
+      <p>19/23 Lilayi Road, Lilayi, Lusaka</p>
+      <p>Monday to Saturday, 8:00 to 18:00 · Closed on Sunday</p>
+      <p class="visit-links">
+        <a href="https://www.google.com/maps/search/?api=1&amp;query=All%20Seazons%20Play%2C%2019%2F23%20Lilayi%20Road%2C%20Lusaka" target="_blank" rel="noopener">Get directions</a>
+        <a href="tel:+260762750240">Call 0762 750 240</a>
+      </p>
+    </section>
+    <p class="policy" id="footPolicy"></p>
+    <a class="wa-big" id="footWa" href="#" target="_blank" rel="noopener">
+      <span class="wa-bubble"><svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.4 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2.1 1-2.4c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .5l-.3.5-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l2 1c.3.1.5.2.5.3.1.2.1.7-.1 1.3Z"/></svg></span>
+      <span><b>Chat with us on WhatsApp</b><small>Ask about any toy. We reply fast!</small></span>
+    </a>
+  </footer>
+
+  <!-- Toy details -->
+  <dialog class="sheet" id="toyDialog" aria-labelledby="toyTitle">
+    <button class="close" data-close aria-label="Close">×</button>
+    <div id="toyBody"></div>
+  </dialog>
+
+  <!-- Cart and checkout -->
+  <dialog class="sheet drawer" id="cartDialog" aria-labelledby="cartTitle">
+    <button class="close" data-close aria-label="Close">×</button>
+    <div id="cartBody"></div>
+  </dialog>
+
+  <script type="module" src="assets/js/shop.js"></script>
+</body>
+</html>
