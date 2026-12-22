@@ -11,8 +11,6 @@ const real = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 import { promoPrice } from '../assets/js/lib.js';
 
 export const configured = true;
-const dbg = (m) => { const el = document.getElementById('dbgLog') || document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'dbgLog', style: 'font-size:11px;background:#eef;white-space:pre-wrap' })); el.textContent += m + '\n'; };
-dbg('mock on');
 
 const KEY = 'as-promo-preview-v1';
 const st = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } })() || { promos: [], toys: {}, seeded: false };
@@ -43,7 +41,7 @@ function merge(rows) {
 function wrap(b, table) {
   return new Proxy(b, {
     get(t, prop) {
-      if (prop === 'then') return (res, rej) => { dbg('ask ' + table); return t.then((r) => { dbg('got ' + table + ' ' + (r.error ? r.error.message : (r.data || []).length)); return table === 'toys' && Array.isArray(r.data) ? { ...r, data: merge(r.data) } : r; }, (e) => { dbg('fail ' + table + ' ' + e); throw e; }).then(res, rej); };
+      if (prop === 'then') return (res, rej) => t.then((r) => (table === 'toys' && Array.isArray(r.data) ? { ...r, data: merge(r.data) } : r)).then(res, rej);
       const v = t[prop];
       if (typeof v !== 'function') return v;
       return (...a) => { const out = v.apply(t, a); return out && typeof out.then === 'function' ? wrap(out, table) : out; };
