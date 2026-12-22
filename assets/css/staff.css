@@ -672,7 +672,7 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .face-btn img { width: 36px; height: 36px; }
 .item-row.promo-row, .item-row.promo-pick { grid-template-columns: 44px 64px 1fr auto; }
 .item-row.promo-pick { grid-template-columns: 28px 64px 1fr auto; }
-.promo-bar input, .promo-bar select { min-height: 38px; border-radius: 12px; }
+.promo-bar input, .promo-bar select { min-height: 38px; border-radius: 12px; background: #fff; color: var(--ink); font-size: 16px; font-weight: 600; padding: 0 10px; }
 .promo-bar small { flex-basis: 100%; opacity: .85; }
 .story .in img { width: 40px; height: 40px; }
 /* The discount bar stays at the bottom of the screen while ticking toys. */
