@@ -1,8 +1,13 @@
 // PREVIEW ONLY (branch promo-preview, never on main). Reads the real toys
 // from the shop's database, but keeps promos in this browser only
 // (localStorage), so nothing in the real shop changes.
-// "?real" so the page's import map does not send this back to the preview.
-import { supabase as real } from '../assets/js/db.js?real';
+// The preview reads as a visitor (no sign-in), so its client skips the
+// sign-in lock that made every first request wait.
+import { createClient } from '../assets/vendor/supabase.js';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../assets/js/config.js';
+const real = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, lock: async (_n, _t, fn) => fn() },
+});
 import { promoPrice } from '../assets/js/lib.js';
 
 export const configured = true;
