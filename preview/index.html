@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <base href="../">
+  <script>addEventListener('error',e=>{document.title='ERR '+e.message;document.body&&document.body.insertAdjacentHTML('afterbegin','<pre id=dbg style="background:#fee;white-space:pre-wrap">'+e.message+' '+(e.filename||'')+':'+(e.lineno||'')+'</pre>')});addEventListener('unhandledrejection',e=>{document.body&&document.body.insertAdjacentHTML('afterbegin','<pre id=dbg style="background:#fee;white-space:pre-wrap">'+(e.reason&&e.reason.stack||e.reason)+'</pre>')});</script>
   <script type="importmap">{"imports": {"assets/js/db.js": "preview/mock-db.js", "assets/js/track.js": "preview/noop-track.js"}}</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
