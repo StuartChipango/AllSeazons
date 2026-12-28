@@ -723,3 +723,30 @@ test('promos: tagged toys get the promo price, the shop sees it, and ending the 
   assert.equal((await anon(async () => (await db.query('select count(*)::int as n from promos where id = $1', [p.id])).rows[0])).n, 0);
   await assert.rejects(call(staff, `select promo_add_toys($1, $2)`, [p.id, JSON.stringify([{ id: other.id, price: 10 }])]), /ended/);
 });
+
+test('holds count only open shop time, and a new order uses it', async () => {
+  const at = async (iso) => (await db.query(`select hold_end($1::timestamptz, 120) as e`, [iso])).rows[0].e.toISOString();
+  assert.equal(await at('2026-12-28T12:10:00Z'), '2026-12-28T14:10:00.000Z'); // Mon 14:10
+  assert.equal(await at('2026-11-06T21:17:00Z'), '2026-11-07T08:00:00.000Z'); // Fri 23:17 -> Sat 10:00
+  assert.equal(await at('2026-12-28T15:30:00Z'), '2026-12-29T07:30:00.000Z'); // Mon 17:30 -> Tue 09:30
+  assert.equal(await at('2026-12-26T15:30:00Z'), '2026-12-28T07:30:00.000Z'); // Sat 17:30 -> Mon 09:30
+  assert.equal(await at('2026-12-27T10:00:00Z'), '2026-12-28T08:00:00.000Z'); // Sun -> Mon 10:00
+  // The shell's JS copy agrees with the database on a spread of times.
+  const { holdEnd } = await import('../assets/js/lib.js');
+  for (let t = Date.parse('2026-12-21T00:07:00Z'); t < Date.parse('2026-12-29T00:00:00Z'); t += 97 * 60_000) {
+    const iso = new Date(t).toISOString();
+    assert.equal(await at(iso), holdEnd({ hold_minutes: 120 }, t).toISOString(), iso);
+  }
+  // A website order takes its hold from hold_end.
+  const r = await place([{ toy_id: (await addToy({ name: 'Night order' })).id }], { ...lusakaPickup, phone: freshPhone() });
+  const o = await order(r.code);
+  const want = (await db.query(`select hold_end(created_at) as e from orders where code=$1`, [r.code])).rows[0].e;
+  assert.ok(Math.abs(o.hold_until - want) < 5000);
+  // Staff reopening an expired order holds it on shop time too.
+  await db.query(`update orders set hold_until = now() - interval '1 minute' where code=$1`, [r.code]);
+  await anon(() => db.query('select release_expired_holds()'));
+  await staff(() => db.query('select set_order_status($1,$2)', [o.id, 'held']));
+  const back = await order(r.code);
+  const want2 = (await db.query(`select hold_end(now()) as e`)).rows[0].e;
+  assert.ok(Math.abs(back.hold_until - want2) < 5000);
+});

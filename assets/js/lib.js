@@ -11,8 +11,8 @@ export const AGES = ['0-2', '3-5', '6-8', '9+'];
 
 // How customers can pay, shown at checkout and after the order.
 export const PAYMENTS = {
-  mtn: { label: 'MTN Money', how: 'MTN Money to 0762750240 (Lashiwe Nyirenda)' },
-  airtel: { label: 'Airtel Money', how: 'Airtel Money to 0778816648 (Lashiwe Nyirenda)' },
+  mtn: { label: 'MTN Money', how: 'MTN Money to 0762750240 (Lashiwe Nyirenda)', number: '0762750240', name: 'Lashiwe Nyirenda' },
+  airtel: { label: 'Airtel Money', how: 'Airtel Money to 0778816648 (Lashiwe Nyirenda)', number: '0778816648', name: 'Lashiwe Nyirenda' },
   bank: { label: 'Bank', how: 'FNB Zambia, Varsity Square Marketing Limited, account 63219834917, branch Commercial Suite (260001)' },
   cash: { label: 'Cash at pickup', how: 'Cash when you collect' },
 };
@@ -179,6 +179,75 @@ export function timeLabel(iso) {
   return d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lusaka' });
 }
 
+// Shop hours, in Lusaka time (UTC+2 all year, no daylight saving).
+// The database has the same rule (public.hold_end); this copy is only
+// for showing a parent when their hold ends before they order.
+const LUSAKA_MS = 2 * 3600_000;
+const DAY_MS = 24 * 3600_000;
+const minutesOf = (hhmm, fallback) => {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || ''));
+  return m ? Number(m[1]) * 60 + Number(m[2]) : fallback;
+};
+export function shopHours(settings = {}) {
+  const days = Array.isArray(settings.open_days) && settings.open_days.length ? settings.open_days.map(Number) : [1, 2, 3, 4, 5, 6];
+  return { days, from: minutesOf(settings.open_from, 8 * 60), to: minutesOf(settings.open_to, 18 * 60) };
+}
+// ISO weekday (1 = Monday ... 7 = Sunday) of a Lusaka day start.
+const isoDay = (lusakaDayStart) => ((new Date(lusakaDayStart).getUTCDay() + 6) % 7) + 1;
+
+export function isShopOpen(settings = {}, at = Date.now()) {
+  const h = shopHours(settings);
+  const local = at + LUSAKA_MS;
+  const dayStart = local - (local % DAY_MS);
+  const mins = (local - dayStart) / 60_000;
+  return h.days.includes(isoDay(dayStart)) && mins >= h.from && mins < h.to;
+}
+
+// When a hold that starts now ends, counting only open shop time.
+export function holdEnd(settings = {}, at = Date.now()) {
+  const h = shopHours(settings);
+  let left = (Number(settings.hold_minutes) || 120) * 60_000;
+  if (!h.days.length || h.to <= h.from) return new Date(at + left);
+  let local = at + LUSAKA_MS;
+  let dayStart = local - (local % DAY_MS);
+  for (let i = 0; i <= 21; i++, dayStart += DAY_MS) {
+    if (!h.days.includes(isoDay(dayStart))) continue;
+    const start = Math.max(local, dayStart + h.from * 60_000);
+    const end = dayStart + h.to * 60_000;
+    if (start >= end) continue;
+    if (start + left <= end) return new Date(start + left - LUSAKA_MS);
+    left -= end - start;
+  }
+  return new Date(at + (Number(settings.hold_minutes) || 120) * 60_000);
+}
+
+// "10:00 today", "10:00 tomorrow" or "Mon 10:00", in Lusaka time.
+export function holdLabel(iso, now = Date.now()) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  const day = (t) => Math.floor((t + LUSAKA_MS) / DAY_MS);
+  const diff = day(d.getTime()) - day(now);
+  const time = timeLabel(iso);
+  if (diff === 0) return `${time} today`;
+  if (diff === 1) return `${time} tomorrow`;
+  return `${d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Africa/Lusaka' })} ${time}`;
+}
+
+// When the shop next opens, as "08:00 tomorrow" or "Mon 08:00".
+export function nextOpenLabel(settings = {}, at = Date.now()) {
+  const h = shopHours(settings);
+  const local = at + LUSAKA_MS;
+  let dayStart = local - (local % DAY_MS);
+  for (let i = 0; i <= 14; i++, dayStart += DAY_MS) {
+    const open = dayStart + h.from * 60_000;
+    if (h.days.includes(isoDay(dayStart)) && open > local) return holdLabel(new Date(open - LUSAKA_MS).toISOString(), at);
+  }
+  return '';
+}
+
+// Phone number written the easy way to read: 0762 750 240.
+export const phoneSpaced = (n) => String(n || '').replace(/^(\d{4})(\d{3})(\d{3})$/, '$1 $2 $3');
+
 // The WhatsApp message the customer sends us. Built from the order the
 // database returned, so the prices and totals are the shop's own.
 export function orderMessage(order, picturesUrl) {
@@ -208,7 +277,7 @@ export function orderMessage(order, picturesUrl) {
     lines.push('');
     lines.push(`*Pictures of my toys:* ${picturesUrl}`);
   }
-  if (order.hold_until) lines.push(`(Held for me until ${timeLabel(order.hold_until)})`);
+  if (order.hold_until) lines.push(`(Held for me until ${holdLabel(order.hold_until)})`);
   if (waitsAtShop(order.delivery_method)) {
     lines.push('');
     lines.push(`_${storagePolicy()}_`);

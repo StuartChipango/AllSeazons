@@ -1,7 +1,7 @@
 import { supabase, imageUrl, friendlyError, configured } from './db.js';
 import {
   esc, kwacha, effectivePrice, isSpecial, isNewStock, toyPromo, promoFace, courierEstimate, waLink, orderMessage,
-  CONDITIONS, AGES, PAYMENTS, timeLabel, storagePolicy, waitsAtShop, upsellPicks, shopLink, readShopLink,
+  CONDITIONS, AGES, PAYMENTS, holdLabel, holdEnd, isShopOpen, nextOpenLabel, phoneSpaced, storagePolicy, waitsAtShop, upsellPicks, shopLink, readShopLink,
 } from './lib.js';
 import { track } from './track.js';
 import { scoreToy, searchToys, wireSearchBox } from './search.js';
@@ -679,15 +679,39 @@ function renderCart() {
   const body = $('#cartBody');
   if (state.step === 'done' && state.lastOrder) {
     const o = state.lastOrder;
+    const placed = o.placed_at ? Date.parse(o.placed_at) : Date.now();
+    const closed = !isShopOpen(state.settings, placed);
+    const courierLater = o.order.delivery_method === 'courier' && o.order.delivery_fee == null;
+    const chosen = o.order.payment;
+    // Both mobile money numbers, the one they picked first.
+    const wallets = ['mtn', 'airtel'].sort((a, b) => (b === chosen) - (a === chosen));
     body.innerHTML = `
       <div class="inner done">
         <h2 id="cartTitle">Almost done!</h2>
         <p>Your order number is</p>
         <div class="code">${esc(o.order.code)}</div>
-        <p>We are holding your toys until <strong>${esc(timeLabel(o.order.hold_until))}</strong>.
+        <p class="hold-line">${closed
+          ? `We're closed now, so your toys are held until <strong>${esc(holdLabel(o.order.hold_until))}</strong>. We reply when we open${o.opens ? ` at ${esc(o.opens)}` : ''}.`
+          : `We are holding your toys until <strong>${esc(holdLabel(o.order.hold_until))}</strong>.`}
           Send the order on WhatsApp so we can confirm it.</p>
         <a class="btn wa block big" id="waGo" href="${esc(o.link)}" target="_blank" rel="noopener">Send order on WhatsApp</a>
-        <p class="pay-how">Total to pay: <strong>${kwacha(o.order.total)}${o.order.delivery_method === 'courier' && o.order.delivery_fee == null ? ' + courier fee' : ''}</strong>${o.order.delivery_method === 'courier' && o.order.delivery_fee == null ? '<br>We tell you the courier fee on WhatsApp once your toys are packed.' : ''}${PAYMENTS[o.order.payment] ? `<br>${esc(PAYMENTS[o.order.payment].how)}` : ''}</p>
+        <section class="pay-box" aria-labelledby="payTitle">
+          <h3 id="payTitle">How to pay</h3>
+          <p class="pay-when">Pay once we confirm your toys on WhatsApp.</p>
+          <div class="pay-total"><span>Total</span><strong>${kwacha(o.order.total)}${courierLater ? ' + courier fee' : ''}</strong></div>
+          <ul class="pay-list">${wallets.map((k) => `
+            <li class="${k === chosen ? 'picked' : ''}">
+              <span class="pay-name">${esc(PAYMENTS[k].label)}</span>
+              <span class="pay-num">${esc(phoneSpaced(PAYMENTS[k].number))}</span>
+              <button type="button" class="btn small copy" data-copy="${esc(PAYMENTS[k].number)}" aria-label="Copy the ${esc(PAYMENTS[k].label)} number">Copy</button>
+            </li>`).join('')}
+          </ul>
+          <p class="pay-ref">Name: <b>${esc(PAYMENTS.mtn.name)}</b>. Reference: <b>${esc(o.order.code)}</b>.</p>
+          ${chosen === 'bank' ? `<p class="pay-ref">Bank: ${esc(PAYMENTS.bank.how)}</p>` : ''}
+          ${chosen === 'cash' ? '<p class="pay-ref">Paying cash? Pay when you collect.</p>' : ''}
+          ${courierLater ? '<p class="pay-ref">We tell you the courier fee on WhatsApp once your toys are packed.</p>' : ''}
+          <p class="pay-rule">Your toys leave the shop once the full payment is in.</p>
+        </section>
         ${waitsAtShop(o.order.delivery_method) ? `<p class="policy-note">${esc(storagePolicy())}</p>` : ''}
         <img class="mascot" src="assets/img/mascots/spri.webp" alt="" width="80" height="95" loading="lazy" decoding="async">
         <button class="btn ghost block" id="keepShopping">Keep shopping</button>
@@ -769,7 +793,9 @@ function renderCart() {
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.7 7.1L4 20l1-4A8 8 0 1 1 20 12z"/></svg>
           ${state.busy ? 'Holding your toys…' : `Send my order on WhatsApp · ${kwacha(t.total)}${how === 'courier' ? ' + delivery' : ''}`}
         </button>
-        <p>We hold your toys for ${Math.round((s.hold_minutes || 120) / 60 * 10) / 10} hours while we confirm.</p>
+        <p>${isShopOpen(s)
+          ? `We hold your toys for ${Math.round((s.hold_minutes || 120) / 60 * 10) / 10} hours while we confirm.`
+          : `We're closed now. We hold your toys until ${esc(holdLabel(holdEnd(s).toISOString()))}, after we open.`}</p>
       </div>
     </form>`;
   requestAnimationFrame(updateArrows);
@@ -834,7 +860,7 @@ async function placeOrder() {
   data.note = c.note || '';
   const pictures = new URL(`order.html?o=${encodeURIComponent(data.code)}&k=${encodeURIComponent(data.link_key)}`, location.href).href;
   const link = waLink(state.settings.whatsapp_number, orderMessage(data, pictures));
-  state.lastOrder = { order: data, link };
+  state.lastOrder = { order: data, link, placed_at: new Date().toISOString(), opens: nextOpenLabel(state.settings) };
   track('order', { order_code: data.code });
   save('as_last_order', state.lastOrder);
   state.cart = [];
@@ -843,6 +869,21 @@ async function placeOrder() {
   renderCart();
   loadToys();
   setTimeout(() => { window.location.href = link; }, 900);
+}
+
+// Copy a payment number, and say so on the button for a moment.
+async function copyText(text, button) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch {
+    const box = Object.assign(document.createElement('textarea'), { value: text });
+    document.body.append(box);
+    box.select();
+    try { ok = document.execCommand('copy'); } catch { /* old phone */ }
+    box.remove();
+  }
+  const was = button.textContent;
+  button.textContent = ok ? 'Copied' : text;
+  setTimeout(() => { button.textContent = was; }, 1800);
 }
 
 // --------------------------------------------------------------- events
@@ -951,6 +992,8 @@ document.addEventListener('click', (e) => {
     }
     save('as_customer', state.customer);
     renderCart();
+  } else if (el.dataset.copy) {
+    copyText(el.dataset.copy, el);
   } else if (el.id === 'keepShopping') {
     state.step = 'cart';
     state.lastOrder = null;

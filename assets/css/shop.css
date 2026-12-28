@@ -296,6 +296,21 @@ body.has-cart .more-below { bottom: calc(96px + env(safe-area-inset-bottom)); }
 .done .code { font: 700 30px var(--display); margin: 6px 0; }
 .done .pay-how { background: #fff; border: 2px solid var(--ink); border-radius: 16px; padding: 10px 12px; font-size: 16px; }
 .done .mascot { width: 80px; margin: 6px auto 0; }
+.done .hold-line { font-size: 16px; line-height: 1.4; }
+.pay-box { background: #fff; border: 2px solid var(--ink); border-radius: 18px; padding: 12px 14px; margin: 14px 0 12px; text-align: left; box-shadow: 0 3px 0 var(--ink); }
+.pay-box h3 { font: 700 20px var(--display); margin: 0; }
+.pay-when { margin: 2px 0 10px; font-size: 15px; color: var(--ink-2); }
+.pay-total { display: flex; justify-content: space-between; align-items: baseline; font-size: 16px; padding-bottom: 8px; border-bottom: 2px dashed var(--line); }
+.pay-total strong { font: 700 24px var(--display); }
+.pay-list { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 8px; }
+.pay-list li { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name copy" "num copy"; align-items: center; gap: 0 10px;
+  border: 2px solid var(--line); border-radius: 14px; padding: 8px 10px; }
+.pay-list li.picked { border-color: var(--ink); background: var(--pink); }
+.pay-name { grid-area: name; font: 700 15px var(--body); }
+.pay-num { grid-area: num; font: 700 22px var(--display); letter-spacing: .5px; }
+.pay-list .copy { grid-area: copy; min-width: 76px; min-height: 44px; }
+.pay-ref { margin: 6px 0 0; font-size: 15px; }
+.pay-rule { margin: 10px 0 0; font-size: 15px; font-weight: 700; }
 
 .foot { text-align: center; padding: 30px 16px 110px; color: var(--muted); border-top: 2px dashed var(--line); }
 .foot img { margin: 0 auto 8px; }

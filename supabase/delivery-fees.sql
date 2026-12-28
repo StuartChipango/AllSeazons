@@ -72,7 +72,7 @@ begin
   values (v_name, v_phone, v_location,
           case when v_location = 'lusaka' then 'Lusaka' else v_town.name end,
           v_town.courier, v_method, v_address, v_note,
-          now() + make_interval(mins => s.hold_minutes))
+          public.hold_end(now(), s.hold_minutes))
   returning * into v_order;
 
   insert into public.order_items (order_id, toy_id, toy_code, name, condition, price, qty, image_path)
