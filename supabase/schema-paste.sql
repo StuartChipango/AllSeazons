@@ -1293,3 +1293,50 @@ where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 't
 alter publication supabase_realtime add table public.toys;
 end if;
 end $$;
+create or replace function public._phone_key(p text) returns text
+language sql immutable set search_path = public as $$
+select case when length(regexp_replace(coalesce(p, ''), '[^0-9]', '', 'g')) >= 9
+then right(regexp_replace(p, '[^0-9]', '', 'g'), 9) end
+$$;
+create or replace function public.till_customer(p_phone text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+v_key text := public._phone_key(p_phone);
+r jsonb;
+begin
+perform public._require_till();
+if v_key is null then return null; end if;
+select jsonb_build_object(
+'name', (array_agg(o.customer_name order by o.created_at desc)
+filter (where o.customer_name is not null and o.customer_name <> 'Walk-in customer'))[1],
+'orders', count(*),
+'last', max(coalesce(o.paid_at, o.created_at)))
+into r
+from public.orders o
+where public._phone_key(o.phone) = v_key
+and o.status in ('paid', 'packed', 'sent', 'delivered');
+if coalesce((r->>'orders')::int, 0) = 0 then return null; end if;
+return r;
+end;
+$$;
+create or replace function public.sale_add_phone(p_order uuid, p_phone text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare
+v text := nullif(regexp_replace(coalesce(p_phone, ''), '[^0-9+]', '', 'g'), '');
+begin
+perform public._require_till();
+if public._phone_key(v) is null then
+raise exception 'Type the full phone number.' using errcode = 'P0001';
+end if;
+update public.orders set phone = v, updated_at = now()
+where id = p_order and channel = 'shop' and coalesce(phone, '') = ''
+and created_at > now() - interval '1 day';
+return found;
+end;
+$$;
+revoke execute on function public._phone_key(text) from public, anon;
+grant execute on function public._phone_key(text) to authenticated;
+revoke execute on function public.till_customer(text) from public, anon;
+grant execute on function public.till_customer(text) to authenticated;
+revoke execute on function public.sale_add_phone(uuid, text) from public, anon;
+grant execute on function public.sale_add_phone(uuid, text) to authenticated;
