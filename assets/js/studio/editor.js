@@ -43,7 +43,7 @@ const images = new Map();
 let root = null;
 let deps = null;
 
-const COLORS = ['#1a1424', '#ffffff', '#d61f2c', '#f2611f', '#f9bb16', '#a8d432', '#17663a', '#4f7dc6', '#7fb2ca', '#e58fb6', '#f9ddea'];
+const COLORS = ['#231f20', '#ffffff', '#d61f2c', '#f2611f', '#f9bb16', '#a8d432', '#17663a', '#81b4cc', '#f2cce5'];
 const QUALITY = {
   best: { label: 'Best', hint: '2160 × 2160 JPEG, sharp on every app', px: 2160, type: 'image/jpeg', q: 0.95 },
   max: { label: 'Highest', hint: '2160 × 2160 PNG, no compression (bigger file)', px: 2160, type: 'image/png' },
@@ -93,7 +93,7 @@ const FAMILY_LOOK = {
   deal: { bg: 'var(--yellow)', fg: 'var(--ink)', mascot: 'auty' },
   ask: { bg: 'var(--blue)', fg: 'var(--ink)', mascot: 'sammy' },
   news: { bg: 'var(--pink)', fg: 'var(--ink)', mascot: 'winnie' },
-  shop: { bg: '#2f6f95', fg: '#fff', mascot: 'winnie' },
+  shop: { bg: 'var(--blue)', fg: 'var(--ink)', mascot: 'winnie' },
 };
 
 function renderPick() {
@@ -733,7 +733,7 @@ function wireTools(box) {
     else if (name === 'boxed') {
       if (v === 'none') l.box = null;
       else l.box = { fill: '#ffffff', radius: v === 'bubble' ? 52 : undefined, tail: v === 'bubble' ? 'left' : undefined };
-      if (v !== 'none' && (!l.color || l.color === '#ffffff')) l.color = '#1a1424';
+      if (v !== 'none' && (!l.color || l.color === '#ffffff')) l.color = '#231f20';
     } else if (name === 'shape' && l.kind === 'photo') {
       if (v === 'plain') { l.border = 'none'; l.radius = 30; }
       else if (v === 'round') { l.border = 'white'; const m = Math.min(l.w, l.h); l.w = m; l.h = m; l.radius = 9999; }
@@ -769,7 +769,7 @@ function addLayer(kind) {
   const t = THEMES[p.theme];
   let l;
   if (kind === 'text') l = { kind: 'text', text: 'Your words', x: 540, y: 540, size: 80, font: 'round', maxW: 900, color: t.ink, style: t.ink === '#ffffff' ? 'shadow' : 'plain' };
-  if (kind === 'bubble') l = { kind: 'text', text: 'Hello!', x: 600, y: 360, size: 64, maxW: 700, color: '#1a1424', box: { fill: '#ffffff', radius: 52, tail: 'left' } };
+  if (kind === 'bubble') l = { kind: 'text', text: 'Hello!', x: 600, y: 360, size: 64, maxW: 700, color: '#231f20', box: { fill: '#ffffff', radius: 52, tail: 'left' } };
   if (kind === 'photo') l = { kind: 'photo', x: 540, y: 520, w: 620, h: 520, zoom: 1, px: 0, py: 0, radius: 44 };
   if (kind === 'mascot') l = { kind: 'sticker', src: `mascot:${pickMascot(p.theme, 'spri')}`, x: 220, y: 800, h: 360 };
   if (kind === 'badge') l = { kind: 'badge', shape: 'burst', r: 140, big: '20%', small: 'OFF', x: 860, y: 260, tilt: 0.12 };

@@ -4,15 +4,15 @@
 
 :root {
   /* All Seazons: cream paper, ink outlines, sticker shadows, seasons colours. */
-  --pink: #f9ddea;
-  --pink-strong: #e58fb6;
-  --blue: #7fb2ca;
-  --blue-strong: #4f7dc6;
+  --pink: #f2cce5;
+  --pink-strong: var(--pink); /* one pink and one blue only (28 Dec 2026) */
+  --blue: #81b4cc;
+  --blue-strong: var(--blue);
   --green: #a8d432;
   --yellow: #f9bb16;
   --orange: #f2611f;
   --promo: #d02030;
-  --ink: #1a1424;
+  --ink: #231f20;
   --ink-2: #3a3444;
   --muted: #6b6475;
   --line: #e3dacb;
@@ -25,7 +25,7 @@
   --radius: 20px;
   --pop: 0 4px 0 var(--ink);
   --pop-sm: 0 3px 0 var(--ink);
-  --shadow: 0 8px 28px rgba(26, 20, 36, 0.12);
+  --shadow: 0 8px 28px rgba(35, 31, 32, 0.12);
   --display: 'Fredoka', 'Trebuchet MS', system-ui, sans-serif;
   --body: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   color-scheme: light;
@@ -84,7 +84,7 @@ input[type=text], input[type=tel], input[type=email], input[type=password], inpu
 }
 textarea { min-height: 80px; resize: vertical; }
 input:focus, select:focus, textarea:focus, .btn:focus-visible, .chip:focus-visible {
-  outline: 3px solid var(--blue-strong); outline-offset: 2px;
+  outline: 3px solid var(--ink); outline-offset: 2px;
 }
 .error-text { color: var(--bad); font-size: 14px; }
 

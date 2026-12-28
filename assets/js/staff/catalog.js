@@ -125,9 +125,9 @@ export function openCatalog(list) {
 export const GRID = 9;
 const W = 1080;
 const H = 1350;
-const INK = '#1a1424';
-const BLUE = '#7eb2ca';
-const PINK = '#f2d3e3';
+const INK = '#231f20';
+const BLUE = '#81b4cc';
+const PINK = '#f2cce5';
 const CREAM = '#fff8ef';
 
 function fitText(ctx, text, maxWidth, start, min, weight, family) {

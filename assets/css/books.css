@@ -32,7 +32,7 @@
 .bk-list li + li { border-top: 1px solid var(--line); }
 .bk-list button { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 38px 1fr auto; gap: 10px;
   align-items: center; padding: 10px 2px; cursor: pointer; }
-.bk-list button:focus-visible { outline: 3px solid var(--blue-strong); border-radius: 10px; }
+.bk-list button:focus-visible { outline: 3px solid var(--ink); border-radius: 10px; }
 .bk-ico { width: 38px; height: 38px; border-radius: 12px; border: 2px solid var(--ink); display: grid; place-items: center; background: var(--pink); font-size: 18px; }
 .bk-ico.stock { background: var(--blue); }
 .bk-ico.in { background: var(--green); }

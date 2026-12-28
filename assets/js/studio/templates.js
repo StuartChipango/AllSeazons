@@ -7,11 +7,11 @@ let n = 0;
 export const uid = () => `l${Date.now().toString(36)}${(n++).toString(36)}`;
 
 export const FAMILIES = {
-  holiday: { label: 'Holidays & seasons', hint: 'Christmas, New Year, Easter, Independence, birthdays…', mascot: 'spri', themes: ['christmas', 'xmasgreen', 'newyear', 'easter', 'zambia', 'party', 'school', 'brand'] },
-  deal: { label: 'Special deal', hint: 'Discount frames for chosen toys', mascot: 'auty', themes: ['sale', 'christmas', 'party', 'pink', 'brand', 'sky', 'newyear', 'cream'] },
-  ask: { label: 'Questions & games', hint: 'Q&A, This or that, quizzes, guess the toy, with the mascots', mascot: 'sammy', themes: ['pink', 'sky', 'party', 'cream', 'brand', 'sale', 'christmas', 'easter'] },
-  shop: { label: 'Shop window', hint: 'Big toy cutouts and a from-price, for ads about the whole shop', mascot: 'winnie', themes: ['shopblue', 'shopberry', 'sale', 'party', 'brand'] },
-  news: { label: 'Announcement', hint: 'New stock, shop news, opening hours', mascot: 'winnie', themes: ['brand', 'cream', 'pink', 'sky', 'party', 'sale', 'christmas', 'zambia'] },
+  holiday: { label: 'Holidays & seasons', hint: 'Christmas, New Year, Easter, Independence, birthdays…', mascot: 'spri', themes: ['christmas', 'newyear', 'easter', 'zambia', 'party', 'school', 'brand', 'pink'] },
+  deal: { label: 'Special deal', hint: 'Discount frames for chosen toys', mascot: 'auty', themes: ['sale', 'brand', 'pink', 'christmas', 'party', 'cream'] },
+  ask: { label: 'Questions & games', hint: 'Q&A, This or that, quizzes, guess the toy, with the mascots', mascot: 'sammy', themes: ['pink', 'brand', 'party', 'cream', 'sale', 'christmas', 'easter'] },
+  shop: { label: 'Shop window', hint: 'Big toy cutouts and a from-price, for ads about the whole shop', mascot: 'winnie', themes: ['brand', 'pink', 'sale', 'party'] },
+  news: { label: 'Announcement', hint: 'New stock, shop news, opening hours', mascot: 'winnie', themes: ['brand', 'pink', 'cream', 'party', 'sale', 'christmas', 'zambia'] },
 };
 
 export const ASK_KINDS = {
@@ -39,14 +39,14 @@ const mascot = (theme, want, o) => sticker({ src: `mascot:${pickMascot(theme, wa
 
 function footer(o) {
   const bits = [o.site, o.wa ? `WhatsApp ${o.wa}` : ''].filter(Boolean);
-  return text({ text: bits.join('  ·  '), x: 540, y: 1036, size: 30, maxW: 1000, color: '#1a1424', box: { fill: '#ffffff', pad: 12, pop: false, stroke: 'none' }, role: 'footer' });
+  return text({ text: bits.join('  ·  '), x: 540, y: 1036, size: 30, maxW: 1000, color: '#231f20', box: { fill: '#ffffff', pad: 12, pop: false, stroke: 'none' }, role: 'footer' });
 }
 
 function headline(theme, words, y = 150, size = 128) {
   return text({ text: words, x: 540, y, font: 'script', size, maxW: 940, maxLines: 2, style: 'sticker', color: THEMES[theme].head, role: 'headline' });
 }
 
-const pill = (words, x, y, size = 46, o = {}) => text({ text: words, x, y, size, maxW: 860, color: '#1a1424', box: { fill: '#ffffff' }, ...o });
+const pill = (words, x, y, size = 46, o = {}) => text({ text: words, x, y, size, maxW: 860, color: '#231f20', box: { fill: '#ffffff' }, ...o });
 
 // Toy name + price under a photo.
 function toyBits(t, theme, y = 880) {
@@ -177,7 +177,7 @@ function ask(o) {
     const opts = (o.options?.length ? o.options : k.options).filter(Boolean).slice(0, 4);
     layers = [
       head,
-      text({ text: o.text || k.text, x: 600, y: 330, size: 58, maxW: 720, box: { fill: '#ffffff', radius: 48, tail: 'left' }, color: '#1a1424' }),
+      text({ text: o.text || k.text, x: 600, y: 330, size: 58, maxW: 720, box: { fill: '#ffffff', radius: 48, tail: 'left' }, color: '#231f20' }),
       ...opts.map((w, i) => pill(`${'ABCD'[i]}.  ${w}`, 470, 545 + i * 112, 46, { maxW: 640, align: 'left' })),
       mascot(th, 'sammy', { x: 900, y: 700, h: 330, flip: true }),
       cta,
@@ -193,7 +193,7 @@ function ask(o) {
     // Question and Did you know: a mascot asking in a speech bubble.
     layers = [
       head,
-      text({ text: o.text || k.text, x: 600, y: 420, size: 64, maxW: 720, box: { fill: '#ffffff', radius: 52, tail: 'left' }, color: '#1a1424', role: 'question' }),
+      text({ text: o.text || k.text, x: 600, y: 420, size: 64, maxW: 720, box: { fill: '#ffffff', radius: 52, tail: 'left' }, color: '#231f20', role: 'question' }),
       mascot(th, o.kind === 'fact' ? 'winnie' : 'sammy', { x: 220, y: 740, h: 420, tilt: -0.04 }),
       cta,
     ];
@@ -233,13 +233,13 @@ function shop(o) {
     deco({ type: 'sparkles', spots: [[700, 215, 20, t.accent], [1010, 330, 30, t.accent], [580, 500, 16, '#ffffff'], [1035, 560, 14, '#ffffff'], [860, 250, 22, '#ffffff']] }),
     deco({ type: 'stage', top: 905, rise: 150 }),
     ...order.map(({ p, toy }) => cutout({ src: toy ? toy.cut || toy.src : undefined, x: p[0], y: p[1] - p[2] / 2, h: p[2] })),
-    text({ text: o.tag ?? SHOP_DEFAULT.tag, x: left, y: 96, anchor: 'left', align: 'left', size: 34, font: 'round', maxW: 520, color: '#1a1424', box: { fill: t.accent, radius: 18, pad: 16 }, role: 'tag' }),
+    text({ text: o.tag ?? SHOP_DEFAULT.tag, x: left, y: 96, anchor: 'left', align: 'left', size: 34, font: 'round', maxW: 520, color: '#231f20', box: { fill: t.accent, radius: 18, pad: 16 }, role: 'tag' }),
     sticker({ src: 'logo', x: 930, y: 96, h: 104 }),
     text({ text: l1, x: left, y: 222, anchor: 'left', align: 'left', size: 100, maxW: 600, maxLines: 1, color: t.ink, role: 'headline' }),
     l2 ? text({ text: l2, x: left, y: 332, anchor: 'left', align: 'left', size: 100, maxW: 600, maxLines: 1, color: t.accent, role: 'headline2' }) : null,
     text({ text: o.line ?? SHOP_DEFAULT.line, x: left, y: 440, anchor: 'left', align: 'left', size: 38, font: 'soft', maxW: 440, color: t.ink, lh: 1.2, role: 'line' }),
     badge({ x: 210, y: 690, r: 128, big: o.big || SHOP_DEFAULT.big, over: o.over ?? SHOP_DEFAULT.over, small: '', fill: t.accent, color: t.accentInk, tilt: -0.1 }),
-    text({ text: o.site || 'allseazons.shop', x: 540, y: 990, size: 60, font: 'round', maxW: 980, color: '#1a1424', role: 'site' }),
+    text({ text: o.site || 'allseazons.shop', x: 540, y: 990, size: 60, font: 'round', maxW: 980, color: '#231f20', role: 'site' }),
     text({ text: [o.wa ? `WhatsApp ${o.wa}` : '', o.hours || ''].filter(Boolean).join('  ·  '), x: 540, y: 1045, size: 28, font: 'soft', maxW: 980, color: '#4a4356', role: 'footer' }),
   ].filter(Boolean);
   return [{ theme: th, layers }];

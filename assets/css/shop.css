@@ -47,8 +47,8 @@
   border: 2px solid var(--ink); background: #fff; color: var(--ink); box-shadow: 0 2px 0 var(--ink); font: 600 15px var(--display); }
 .fchip > span { font-size: 18px; line-height: 1; }
 .fchip small { font: 700 12px var(--body); color: var(--ink-2); background: var(--bg); border-radius: 99px; padding: 1px 6px; }
-.fchip.boy { background: #dce6f6; border-color: var(--blue-strong); box-shadow: 0 2px 0 var(--blue-strong); }
-.fchip.girl { background: var(--pink); border-color: var(--pink-strong); box-shadow: 0 2px 0 var(--pink-strong); }
+.fchip.boy { background: var(--blue); }
+.fchip.girl { background: var(--pink); }
 .fchip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; box-shadow: 0 2px 0 var(--orange); }
 .fchip[aria-pressed="true"] small { background: rgba(255, 255, 255, .18); color: #fff; }
 #allChip .fchip { margin: 2px 0 5px; }
@@ -87,8 +87,8 @@
   border: 2.5px solid var(--ink); box-shadow: var(--pop-sm);
   content-visibility: auto; contain-intrinsic-size: 260px;
 }
-.card.for-boys { border-color: var(--blue-strong); box-shadow: 0 3px 0 var(--blue-strong); }
-.card.for-girls { border-color: var(--pink-strong); box-shadow: 0 3px 0 var(--pink-strong); }
+.card.for-boys { box-shadow: 0 4px 0 var(--blue); }
+.card.for-girls { box-shadow: 0 4px 0 var(--pink); }
 .card .pic {
   position: relative; display: block; width: 100%; aspect-ratio: 1; overflow: hidden;
   background: #f4eef1; cursor: pointer; border: 0; padding: 0;
@@ -165,7 +165,7 @@
 .promo-line .promo-tag .face { width: 74px; margin: -18px -30px -12px 0; }
 .more {
   position: absolute; left: 8px; bottom: 8px; z-index: 2; padding: 2px 8px; border-radius: 9px;
-  background: rgba(26, 20, 36, 0.78); color: #fff; font: 600 13px var(--display);
+  background: rgba(35, 31, 32, 0.78); color: #fff; font: 600 13px var(--display);
 }
 
 /* "More toys" arrow: bottom right, lifted above the "My order" bar. */
@@ -197,7 +197,7 @@ body.has-cart .more-below { bottom: calc(96px + env(safe-area-inset-bottom)); }
   border: 2.5px solid var(--ink); padding: 0; border-radius: 26px; width: min(560px, calc(100% - 24px));
   max-height: calc(100dvh - 24px); background: var(--bg); color: var(--ink); box-shadow: var(--shadow);
 }
-.sheet::backdrop { background: rgba(26, 20, 36, 0.5); }
+.sheet::backdrop { background: rgba(35, 31, 32, 0.5); }
 .sheet .close {
   position: sticky; top: 10px; float: right; margin: 10px 10px 0 0; z-index: 3;
   width: 44px; height: 44px; border-radius: 14px; border: 2.5px solid var(--ink); background: #fff;
@@ -234,12 +234,12 @@ body.has-cart .more-below { bottom: calc(96px + env(safe-area-inset-bottom)); }
 .in-order { margin: 0; text-align: center; font: 700 18px var(--display); color: var(--ok); }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .tag { padding: 5px 12px; border-radius: 12px; border: 2px solid var(--ink); background: #fff; font-size: 16px; font-weight: 700; }
-.tag.boys { background: #dce6f6; } .tag.girls { background: var(--pink); } .tag.neutral { background: #e8f5c8; }
+.tag.boys { background: var(--blue); } .tag.girls { background: var(--pink); } .tag.neutral { background: #e8f5c8; }
 
 /* Checkout: everything on one screen. */
 .cart-list { list-style: none; margin: 10px 0 14px; padding: 0; display: grid; gap: 8px; }
 .cart-item { display: grid; grid-template-columns: 56px 1fr auto; gap: 10px; align-items: center; background: #fff; border: 2px solid var(--ink); border-radius: 16px; padding: 6px; }
-.cart-item.for-boys { border-color: var(--blue-strong); } .cart-item.for-girls { border-color: var(--pink-strong); }
+.cart-item.for-boys { box-shadow: 0 3px 0 var(--blue); } .cart-item.for-girls { box-shadow: 0 3px 0 var(--pink); }
 .cart-item img { width: 56px; height: 56px; border-radius: 11px; object-fit: cover; }
 .cart-item .name { font-weight: 800; font-size: 17px; }
 .cart-item .remove { min-height: 48px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 12px; background: #fff; color: var(--ink); cursor: pointer; font-weight: 700; font-size: 15px; }
@@ -281,8 +281,8 @@ body.has-cart .more-below { bottom: calc(96px + env(safe-area-inset-bottom)); }
 .up-row { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 2px 5px; overscroll-behavior-x: contain; }
 .up-row::-webkit-scrollbar { display: none; }
 .up-card { flex: 0 0 108px; display: grid; gap: 1px; background: #fff; border: 2px solid var(--ink); border-radius: 14px; padding: 5px; box-shadow: 0 2px 0 var(--ink); }
-.up-card.for-boys { border-color: var(--blue-strong); box-shadow: 0 2px 0 var(--blue-strong); }
-.up-card.for-girls { border-color: var(--pink-strong); box-shadow: 0 2px 0 var(--pink-strong); }
+.up-card.for-boys { box-shadow: 0 3px 0 var(--blue); }
+.up-card.for-girls { box-shadow: 0 3px 0 var(--pink); }
 .up-pic { padding: 0; border: 0; background: #f4eef1; border-radius: 10px; overflow: hidden; aspect-ratio: 1; cursor: pointer; }
 .up-pic img { width: 100%; height: 100%; object-fit: cover; }
 .up-name { font: 700 13px/1.2 var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }

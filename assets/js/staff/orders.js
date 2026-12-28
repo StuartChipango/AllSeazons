@@ -93,7 +93,7 @@ function orderCard(o) {
   const canSticker = ['paid', 'packed', 'sent'].includes(o.status) && o.channel === 'online';
   const canReceipt = ['paid', 'packed', 'sent', 'delivered'].includes(o.status);
   const count = items.reduce((n, it) => n + it.qty, 0);
-  const colors = ['#f9ddea', '#dce6f6', '#e8f5c8', '#fef0c7', '#fde1d3'];
+  const colors = ['#f2cce5', '#81b4cc', '#e8f5c8', '#fef0c7', '#fde1d3'];
   const color = colors[(o.customer_name || '?').charCodeAt(0) % colors.length];
   return `
     <article class="order" data-id="${o.id}">

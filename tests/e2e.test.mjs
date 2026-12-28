@@ -156,7 +156,7 @@ test('the camera turns a mirrored photo back by comparing it with the live pictu
     const ctx = scene.getContext('2d');
     ctx.fillStyle = '#f5e6c8'; ctx.fillRect(0, 0, 640, 480);
     ctx.fillStyle = '#c0392b'; ctx.fillRect(40, 60, 180, 300);
-    ctx.fillStyle = '#1a1424'; ctx.font = 'bold 120px sans-serif'; ctx.fillText('ABC', 260, 300);
+    ctx.fillStyle = '#231f20'; ctx.font = 'bold 120px sans-serif'; ctx.fillText('ABC', 260, 300);
     const view = looks(scene, 640, 480);
     const blobOf = (c) => new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9));
     // The phone hands back a bigger photo that is mirrored.

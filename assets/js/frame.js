@@ -16,9 +16,11 @@ const GAP = 36;
 
 // Bubble colour, big-name colour and tagline colour, as in the examples.
 const STYLE = {
-  boys: { bubble: '#7eb2ca', name: '#ffffff', tagline: '#111111' },
-  girls: { bubble: '#f2d3e3', name: '#111111', tagline: '#ffffff' },
-  neutral: { bubble: '#f2d3e3', name: '#111111', tagline: '#ffffff' },
+  // Ink letters on the master pink and blue: white on these pale colours is
+  // too faint to read on a phone.
+  boys: { bubble: '#81b4cc', name: '#231f20', tagline: '#231f20' },
+  girls: { bubble: '#f2cce5', name: '#231f20', tagline: '#231f20' },
+  neutral: { bubble: '#f2cce5', name: '#231f20', tagline: '#231f20' },
 };
 export const FRAME_COLORS = Object.fromEntries(Object.entries(STYLE).map(([k, v]) => [k, v.bubble]));
 
@@ -50,9 +52,9 @@ export function loadFrameFonts() {
 const OUTER = { x: 38, y: 34, w: 1007, h: 1007, r: 60 };
 const WIN_R = { top: 24, bottom: 60 };
 const FRAME_FILL = {
-  boys: ['#7eb2ca'],
-  girls: ['#f2d3e3'],
-  neutral: ['#ead1e1', '#8bb5cd'], // pink on the left to blue on the right
+  boys: ['#81b4cc'],
+  girls: ['#f2cce5'],
+  neutral: ['#f2cce5', '#81b4cc'], // pink on the left to blue on the right
 };
 
 function roundRect(ctx, x, y, w, h, rTop, rBottom = rTop) {
@@ -82,7 +84,7 @@ function loadLogo() {
 
 // The logo sticker with a thin coloured edge, as on the frame files.
 // x, y, w in the 1080 layout; scale = how many real pixels per layout pixel.
-export async function drawLogo(ctx, x, y, w, edge = '#7eb2ca', scale = 1) {
+export async function drawLogo(ctx, x, y, w, edge = '#81b4cc', scale = 1) {
   const logo = await loadLogo();
   if (!logo) return;
   const h = w * (logo.naturalHeight || 1559) / (logo.naturalWidth || 2963);
@@ -125,7 +127,7 @@ function blobPath(ctx, cx, cy, k = 1) {
 
 // The USED / NEW badge in the same blob shape and place as on the owner's
 // frame files: red with "Used", gold with "New" so new toys stand out.
-export const BADGE_COLORS = { used: { fill: '#d50808', text: '#ffffff' }, new: { fill: '#f6b400', text: '#1a1424' } };
+export const BADGE_COLORS = { used: { fill: '#d50808', text: '#ffffff' }, new: { fill: '#f6b400', text: '#231f20' } };
 export function drawBadge(ctx, word, { x = BLOB_CENTRE.x, y = BLOB_CENTRE.y, scale = 1, fill, text, family = FALLBACK } = {}) {
   const look = BADGE_COLORS[String(word).toLowerCase()] || BADGE_COLORS.used;
   ctx.save();
@@ -1029,7 +1031,7 @@ export async function renderFrame({ image, name, tagline = null, audience = 'neu
   sharpen(ctx, WIN.x - 4, WIN.y - 4, WIN.w + 8, WIN.h + 8);
 
   drawFrameBand(ctx, style);
-  await drawLogo(ctx, 14, 12, 202, bubble === '#f2d3e3' ? '#e9bcd3' : '#7eb2ca', scale);
+  await drawLogo(ctx, 14, 12, 202, bubble, scale);
   drawBadge(ctx, isNew ? 'New' : 'Used', { family: fonts.bold });
 
   // Pop-out: the parts of the toy outside the window, drawn over the frame

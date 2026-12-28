@@ -22,7 +22,7 @@
 import { loadFrameFonts } from '../frame.js';
 
 export const S = 1080;
-const INK = '#1a1424';
+const INK = '#231f20';
 
 // Mascots and the colour each one is. A mascot is never put on a background
 // of its own colour (the owner's rule).
@@ -34,18 +34,18 @@ export const MASCOTS = {
 };
 
 // Backgrounds. clash: the colour families a mascot must not sit on.
+// Cut to the brand pink and blue plus a few seasons on 28 Dec 2026: the
+// master colours are pink #f2cce5 and blue #81b4cc, no other pinks or blues.
 export const THEMES = {
-  shopblue: { label: 'Shop window blue', bg: '#2f6f95', ink: '#ffffff', head: INK, glow: '#7fb2ca', accent: '#f9bb16', accentInk: INK, clash: ['blue'],
-    headline: 'Big smiles. Small prices.', line: 'Over 400 pre-loved toys in Lilayi, Lusaka', ribbon: 'All Seazons pick', emoji: '🧸' },
-  shopberry: { label: 'Shop window berry', bg: '#b8336a', ink: '#ffffff', head: INK, glow: '#f9ddea', accent: '#f9bb16', accentInk: INK, clash: [],
-    headline: 'Big smiles. Small prices.', line: 'Over 400 pre-loved toys in Lilayi, Lusaka', ribbon: 'All Seazons pick', emoji: '🧸' },
+  brand: { label: 'All Seazons blue', bg: '#81b4cc', ink: INK, head: INK, glow: '#f2cce5', accent: '#f9bb16', accentInk: INK, clash: ['blue'],
+    headline: 'Play for every season', line: 'Quality toys from K50', ribbon: 'All Seazons pick', emoji: '🧸' },
+  pink: { label: 'All Seazons pink', bg: '#f2cce5', ink: INK, head: INK, glow: '#81b4cc', accent: '#f9bb16', accentInk: INK, clash: [],
+    headline: 'Hello!', line: 'Quality toys from K50', ribbon: 'All Seazons pick', emoji: '💖' },
+  cream: { label: 'Cream', bg: '#fff8ee', ink: INK, head: INK, glow: '#81b4cc', accent: '#f9bb16', accentInk: INK, clash: [],
+    headline: 'Hello!', line: 'Quality toys from K50', ribbon: 'All Seazons pick', emoji: '✨' },
   christmas: { label: 'Christmas', bg: '#c8202f', ink: '#ffffff', head: INK, glow: '#f9bb16', accent: '#f9bb16', accentInk: INK, clash: ['orange'],
     headline: 'Merry Christmas', line: 'Toys for every stocking, from all of us at All Seazons', ribbon: 'Christmas gift idea', emoji: '🎄' },
-  xmasgreen: { label: 'Christmas green', bg: '#17663a', ink: '#ffffff', head: INK, glow: '#e8343f', accent: '#e8343f', accentInk: '#ffffff', clash: ['green'],
-    headline: 'Merry Christmas', line: 'Toys for every stocking, from all of us at All Seazons', ribbon: 'Christmas gift idea', emoji: '🎄' },
-  newyear: { label: 'New Year', bg: '#1d2b55', ink: '#ffffff', head: INK, glow: '#f9bb16', accent: '#f9bb16', accentInk: INK, clash: ['blue'],
-    headline: 'Happy New Year', line: 'More play, more smiles. See you in the new year!', ribbon: 'New year, new toys', emoji: '🎉' },
-  easter: { label: 'Easter', bg: '#d9f0e4', ink: INK, head: INK, glow: '#f9ddea', accent: '#e58fb6', accentInk: INK, clash: [],
+  easter: { label: 'Easter', bg: '#d9f0e4', ink: INK, head: INK, glow: '#f2cce5', accent: '#f2cce5', accentInk: INK, clash: [],
     headline: 'Happy Easter', line: 'Wishing your family a joyful Easter', ribbon: 'Easter treat', emoji: '🐣' },
   zambia: { label: 'Independence', bg: '#198a00', ink: '#ffffff', head: INK, glow: '#ef7d00', accent: '#ef7d00', accentInk: INK, clash: ['green'],
     headline: 'Happy Independence Day', line: 'Proudly Zambian. Celebrating with you!', ribbon: 'Independence special', emoji: '🇿🇲' },
@@ -53,17 +53,16 @@ export const THEMES = {
     headline: "Let's celebrate!", line: 'Birthday gifts sorted, from K50', ribbon: 'Perfect birthday gift', emoji: '🎈' },
   school: { label: 'Back to school', bg: '#2e4a3f', ink: '#ffffff', head: INK, glow: '#f9bb16', accent: '#f9bb16', accentInk: INK, clash: ['green'],
     headline: 'Back to school', line: 'Learning toys that make school fun', ribbon: 'Learn through play', emoji: '✏️' },
+  newyear: { label: 'New Year', bg: INK, ink: '#ffffff', head: INK, glow: '#f9bb16', accent: '#f9bb16', accentInk: INK, clash: [],
+    headline: 'Happy New Year', line: 'More play, more smiles. See you in the new year!', ribbon: 'New year, new toys', emoji: '🎉' },
   sale: { label: 'Orange deal', bg: '#f2611f', ink: '#ffffff', head: INK, glow: '#f9bb16', accent: '#f9bb16', accentInk: INK, clash: ['orange'],
     headline: 'Special deals', line: 'This week only', ribbon: 'Special deal', emoji: '🔥' },
-  brand: { label: 'All Seazons', bg: '#7fb2ca', ink: INK, head: INK, glow: '#f2d3e3', accent: '#f9bb16', accentInk: INK, clash: ['blue'],
-    headline: 'Play for every season', line: 'Quality toys from K50', ribbon: 'All Seazons pick', emoji: '🧸' },
-  pink: { label: 'Pink', bg: '#f9ddea', ink: INK, head: INK, glow: '#ffffff', accent: '#f2611f', accentInk: '#ffffff', clash: [],
-    headline: 'Hello!', line: 'Quality toys from K50', ribbon: 'All Seazons pick', emoji: '💖' },
-  cream: { label: 'Cream', bg: '#fff8ee', ink: INK, head: INK, glow: '#7fb2ca', accent: '#f9bb16', accentInk: INK, clash: [],
-    headline: 'Hello!', line: 'Quality toys from K50', ribbon: 'All Seazons pick', emoji: '✨' },
-  sky: { label: 'Sky blue', bg: '#9fcbe0', ink: INK, head: INK, glow: '#ffffff', accent: '#f2611f', accentInk: '#ffffff', clash: ['blue'],
-    headline: 'Hello!', line: 'Quality toys from K50', ribbon: 'All Seazons pick', emoji: '☁️' },
 };
+
+// Themes taken out on 28 Dec 2026. Posts saved with them open in the closest
+// brand theme; they no longer show in the pickers.
+const RETIRED = { shopblue: 'brand', shopberry: 'pink', xmasgreen: 'christmas', sky: 'brand' };
+for (const [old, now] of Object.entries(RETIRED)) Object.defineProperty(THEMES, old, { value: THEMES[now], enumerable: false });
 
 export const mascotOk = (themeId, mascot) => !(THEMES[themeId]?.clash || []).includes(MASCOTS[mascot]?.color);
 
@@ -272,12 +271,6 @@ function tint(hex, light = 0.8, alpha = 1) {
 }
 
 const DECOR = {
-  shopblue(ctx, t, images) {
-    if (mascotPattern(ctx, images?.get('pattern:mascots'))) return;
-    halftone(ctx, 1060, 40, 420, 'rgba(255,255,255,.13)');
-    halftone(ctx, 0, 620, 300, 'rgba(255,255,255,.08)');
-  },
-  shopberry(ctx, t, images) { DECOR.shopblue(ctx, t, images); },
   christmas(ctx, t) {
     const rand = seeded(7);
     ctx.fillStyle = 'rgba(255,255,255,.08)';
@@ -287,16 +280,15 @@ const DECOR = {
     ctx.fillStyle = t.glow;
     for (const [x, y, k] of edgeSpots(rand, 10)) sparkle(ctx, x, y, 10 + k * 14);
   },
-  xmasgreen(ctx, t) { DECOR.christmas(ctx, t); },
   newyear(ctx) {
     const rand = seeded(11);
-    confetti(ctx, rand, ['#f9bb16', '#ffffff', '#f9ddea', '#e8c25a'], 70, 1.1);
+    confetti(ctx, rand, ['#f9bb16', '#ffffff', '#f2cce5', '#e8c25a'], 70, 1.1);
     ctx.fillStyle = '#ffe28a';
     for (const [x, y, k] of edgeSpots(rand, 14)) sparkle(ctx, x, y, 12 + k * 22);
   },
   easter(ctx) {
     const rand = seeded(5);
-    const colors = ['#f9ddea', '#f9bb16', '#9fcbe0', '#a8d432', '#e58fb6'];
+    const colors = ['#f2cce5', '#f9bb16', '#81b4cc', '#a8d432', '#f2cce5'];
     edgeSpots(rand, 16, 190).forEach(([x, y, k], i) => {
       ctx.save();
       ctx.translate(x, y);
@@ -326,14 +318,14 @@ const DECOR = {
   },
   party(ctx) {
     const rand = seeded(9);
-    confetti(ctx, rand, ['#f2611f', '#ffffff', '#4f7dc6', '#e58fb6', '#a8d432'], 80);
+    confetti(ctx, rand, ['#f2611f', '#ffffff', '#81b4cc', '#f2cce5', '#a8d432'], 80);
     const balloon = (x, y, c) => {
       ctx.strokeStyle = INK; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(x, y + 70); ctx.quadraticCurveTo(x - 20, y + 130, x + 6, y + 190); ctx.stroke();
       ctx.beginPath(); ctx.ellipse(x, y, 56, 70, 0, 0, Math.PI * 2); ctx.fillStyle = c; ctx.fill(); ctx.lineWidth = 5; ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.beginPath(); ctx.ellipse(x - 20, y - 26, 12, 20, -0.5, 0, Math.PI * 2); ctx.fill();
     };
-    balloon(90, 120, '#f2611f'); balloon(990, 110, '#4f7dc6'); balloon(1000, 300, '#e58fb6');
+    balloon(90, 120, '#f2611f'); balloon(990, 110, '#81b4cc'); balloon(1000, 300, '#f2cce5');
   },
   school(ctx) {
     const rand = seeded(13);
@@ -378,24 +370,9 @@ const DECOR = {
     ctx.closePath();
     ctx.fill();
   },
-  pink(ctx) {
-    const rand = seeded(21);
-    ctx.fillStyle = 'rgba(255,255,255,.7)';
-    for (const [x, y, k] of edgeSpots(rand, 34, 180)) { ctx.beginPath(); ctx.arc(x, y, 8 + k * 16, 0, Math.PI * 2); ctx.fill(); }
-  },
+  pink(ctx, t) { DECOR.brand(ctx, t); }, // the same camouflage blobs, in blue
   cream(ctx) {
-    confetti(ctx, seeded(23), ['#f9bb16', '#7fb2ca', '#e58fb6', '#a8d432', '#f2611f'], 46, 0.9);
-  },
-  sky(ctx) {
-    const cloud = (x, y, k) => {
-      ctx.beginPath();
-      ctx.arc(x, y, 50 * k, Math.PI * 0.5, Math.PI * 1.5);
-      ctx.arc(x + 60 * k, y - 40 * k, 60 * k, Math.PI, Math.PI * 1.85);
-      ctx.arc(x + 140 * k, y - 10 * k, 50 * k, Math.PI * 1.37, Math.PI * 0.5);
-      ctx.closePath(); ctx.fill();
-    };
-    ctx.fillStyle = 'rgba(255,255,255,.85)';
-    cloud(60, 140, 1); cloud(820, 100, 0.8); cloud(860, 960, 1.1); cloud(40, 900, 0.7);
+    confetti(ctx, seeded(23), ['#f9bb16', '#81b4cc', '#f2cce5', '#a8d432', '#f2611f'], 46, 0.9);
   },
 };
 
@@ -411,7 +388,7 @@ function background(themeId, px, images) {
     g.scale(px / S, px / S);
     g.fillStyle = t.bg;
     g.fillRect(0, 0, S, S);
-    DECOR[themeId]?.(g, t, images);
+    DECOR[RETIRED[themeId] || themeId]?.(g, t, images);
     bgCache.set(key, c);
   }
   return bgCache.get(key);
@@ -725,7 +702,7 @@ function drawCutout(ctx, l, images) {
   if (!isCutout(img)) {
     // An ordinary photo: a round sticker with a white ring.
     const r = h / 2;
-    ctx.save(); ctx.translate(0, 14); ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(26,20,36,.35)'; ctx.fill(); ctx.restore();
+    ctx.save(); ctx.translate(0, 14); ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(35,31,32,.35)'; ctx.fill(); ctx.restore();
     ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fillStyle = '#ffffff'; ctx.fill();
     ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r - 14, 0, Math.PI * 2); ctx.clip();
     const p = photoPlacement(l, img, 2 * r - 28, 2 * r - 28);
@@ -740,7 +717,7 @@ function drawCutout(ctx, l, images) {
   if (l.ground !== false) {
     ctx.save();
     ctx.filter = 'blur(14px)';
-    ctx.fillStyle = 'rgba(26,20,36,.38)';
+    ctx.fillStyle = 'rgba(35,31,32,.38)';
     ctx.beginPath(); ctx.ellipse(0, h / 2 - 6, w * 0.46, Math.max(14, h * 0.05), 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
