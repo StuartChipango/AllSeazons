@@ -438,3 +438,5 @@ summary::-webkit-details-marker { display: none; }
   font: 700 15px var(--display); color: var(--ink); cursor: pointer; }
 .finder-none { margin-bottom: 4px; }
 .fopt-icon.txt { font: 700 15px var(--display); background: var(--yellow); }
+.fopt-icon .pair { font-size: 19px; letter-spacing: -3px; }
+.fopt.both .fopt-icon { background: linear-gradient(135deg, var(--pink) 0 50%, var(--blue) 50% 100%); }

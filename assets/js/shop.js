@@ -1072,7 +1072,7 @@ const FINDER_ASKS = {
     options: [
       { value: 'boy', label: 'Boy', icon: '👦', cls: 'boy' },
       { value: 'girl', label: 'Girl', icon: '👧', cls: 'girl' },
-      { value: '', label: 'Either', sub: 'Show toys for any child', icon: '🌈' },
+      { value: '', label: 'Neutral', sub: 'Toys for a girl or a boy', icon: '<span class="pair">👧👦</span>', cls: 'both' },
     ],
   },
   budget: {
