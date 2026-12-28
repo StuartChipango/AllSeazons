@@ -17,6 +17,79 @@ export const PAYMENTS = {
   cash: { label: 'Cash at pickup', how: 'Cash when you collect' },
 };
 
+// Mobile money withdrawal charge. A parent who pays by MTN or Airtel Money
+// also pays the charge the shop has when it cashes the money out, shown on
+// its own line. Cash and bank pay nothing extra. Each table is the
+// network's withdrawal bands: up to `max` kwacha costs `fee`. Staff can
+// change them in Settings (settings.momo_fees); these are the fallback.
+// Airtel: Airtel Zambia tariff guide, effective 4 Jan 2026.
+// MTN: MTN Zambia publishes no table on its site; these bands match two
+// independent fee sites (Dec 2026) and should be checked with MTN.
+export const MOMO_FEES = {
+  airtel: [
+    { max: 150, fee: 2.5 }, { max: 300, fee: 5 }, { max: 500, fee: 10 }, { max: 1000, fee: 20 },
+    { max: 3000, fee: 35 }, { max: 5000, fee: 55 }, { max: 10000, fee: 60 },
+  ],
+  mtn: [
+    { max: 150, fee: 2.5 }, { max: 300, fee: 5 }, { max: 500, fee: 10 }, { max: 1000, fee: 20 },
+    { max: 2000, fee: 30 }, { max: 3000, fee: 40 }, { max: 5000, fee: 55 }, { max: 10000, fee: 60 },
+  ],
+};
+export const isMomo = (way) => way === 'mtn' || way === 'airtel';
+
+// The fee table in use: the shop's own from Settings when it is valid.
+export function momoTable(wallet, settings) {
+  const own = settings?.momo_fees?.[wallet];
+  const ok = Array.isArray(own) && own.length && own.every((b) => Number(b.max) > 0 && Number(b.fee) >= 0);
+  return (ok ? own : MOMO_FEES[wallet] || []).map((b) => ({ max: Number(b.max), fee: Number(b.fee) }))
+    .sort((a, b) => a.max - b.max);
+}
+
+// The charge to add to a total paid with this wallet. The shop cashes out
+// the total plus the charge, so the band is found on that sum: a K149 order
+// plus K2.50 is K151.50, which is in the K5 band. Above the last band the
+// last fee is used. 0 for cash, bank or an empty total.
+export function momoFee(total, wallet, settings) {
+  const amount = Number(total) || 0;
+  if (!isMomo(wallet) || amount <= 0) return 0;
+  const table = momoTable(wallet, settings);
+  if (!table.length) return 0;
+  const band = (a) => (table.find((b) => a <= b.max) || table[table.length - 1]).fee;
+  let fee = band(amount);
+  for (let i = 0; i < 4; i++) {
+    const next = band(amount + fee);
+    if (next === fee) break;
+    fee = next;
+  }
+  return fee;
+}
+
+// Kwacha with ngwee when there are any: K2.50, K105.
+export function kwachaExact(n) {
+  if (n === null || n === undefined || n === '') return '';
+  const v = Math.round(Number(n) * 100) / 100;
+  return Number.isInteger(v) ? kwacha(v)
+    : 'K' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// "MTN Money charge" for the separate line on totals and invoices.
+export const momoLabel = (wallet) => `${PAYMENTS[wallet]?.label || 'Mobile money'} withdrawal charge`;
+
+// "How to pay" lines for a WhatsApp invoice: every way to pay with what to
+// send, the mobile money withdrawal charge written out on its own.
+export function payLines(total, settings, { cash = false, pending = false } = {}) {
+  const extra = pending ? ' + courier fee' : '';
+  return Object.entries(PAYMENTS).filter(([k]) => cash || k !== 'cash').flatMap(([k, p]) => {
+    if (isMomo(k)) {
+      const fee = momoFee(total, k, settings);
+      return [`- *${p.label}* ${p.number} (${p.name})`,
+        fee ? `  Order ${kwacha(total)} + ${p.label} withdrawal charge ${kwachaExact(fee)} = *${kwachaExact(total + fee)}*${extra}`
+          : `  *${kwacha(total)}*${extra}`];
+    }
+    return [`- ${k === 'bank' ? `*Bank:* ${p.how}` : p.how}: *${kwacha(total)}*${extra}`];
+  });
+}
+
 export function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -339,7 +412,11 @@ export function orderMessage(order, picturesUrl) {
   }
   lines.push(`*Delivery:* ${deliveryLine(order)}`);
   const pending = order.delivery_method === 'courier' && (order.delivery_fee === null || order.delivery_fee === undefined);
-  lines.push(`*TOTAL TO PAY:* ${kwacha(order.total)}${pending ? ' + courier fee' : ''}`);
+  // Mobile money: the withdrawal charge on its own line, worked out by the
+  // shop at checkout (order.momo_fee). Cash and bank have none.
+  const charge = isMomo(order.payment) ? Number(order.momo_fee) || 0 : 0;
+  if (charge > 0) lines.push(`*${momoLabel(order.payment)}:* ${kwachaExact(charge)}${pending ? ' (we update it with the courier fee)' : ''}`);
+  lines.push(`*TOTAL TO PAY:* ${kwachaExact(Number(order.total) + charge)}${pending ? ' + courier fee' : ''}`);
   lines.push('');
   lines.push(`*Name:* ${order.customer_name}`);
   if (order.phone) lines.push(`*Phone:* ${order.phone}`);

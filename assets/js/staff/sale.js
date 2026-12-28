@@ -2,7 +2,7 @@
 // A shop sale is paid now; a WhatsApp order holds the toys like a website order.
 // Every toy in the shop is listed (search and type chips to find one), and
 // staff can mark a toy sold out here and relist it when new stock comes in.
-import { esc, kwacha, effectivePrice, waLink, PAYMENTS, holdLabel, isNewStock } from '../lib.js';
+import { esc, kwacha, effectivePrice, waLink, holdLabel, isNewStock, payLines } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { refreshBadges, shared, can } from './app.js';
 import { $, $$, openPanel, closePanel, busy, toast } from './ui.js';
@@ -320,7 +320,10 @@ function waPanel() {
     if (error) { $('#waErr', body).textContent = friendlyError(error); return; }
     picked.clear();
     refreshBadges();
-    const pay = Object.values(PAYMENTS).filter((p) => customer.delivery_method === 'pickup' || p !== PAYMENTS.cash).map((p) => `- ${p.how}`).join('\n');
+    // Each way to pay with what to send; mobile money shows its withdrawal
+    // charge on its own line so the customer sees it.
+    const pending = data.delivery_method === 'courier' && data.delivery_fee == null;
+    const pay = payLines(data.total, shared.settings, { cash: customer.delivery_method === 'pickup', pending }).join('\n');
     const msg = [
       `Hi ${customer.name}! Your All Seazons order ${data.code} is held for you until ${holdLabel(data.hold_until)}.`, '',
       ...(data.items || []).map((it, i) => `${i + 1}. ${it.name} - ${kwacha(it.price * (it.qty || 1))}`), '',

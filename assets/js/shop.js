@@ -2,7 +2,7 @@ import { supabase, imageUrl, friendlyError, configured } from './db.js';
 import {
   esc, kwacha, effectivePrice, isSpecial, isNewStock, toyPromo, promoFace, courierEstimate, waLink, orderMessage,
   CONDITIONS, AGES, PAYMENTS, holdLabel, holdEnd, isShopOpen, nextOpenLabel, phoneSpaced, storagePolicy, waitsAtShop, upsellPicks, shopLink, readShopLink,
-  similarToys, yangoRange, hoursLabel, SHOP, codeDiscount,
+  similarToys, yangoRange, hoursLabel, SHOP, codeDiscount, isMomo, momoFee, momoLabel, kwachaExact,
 } from './lib.js';
 import { track } from './track.js';
 import { scoreToy, searchToys, wireSearchBox } from './search.js';
@@ -776,7 +776,12 @@ function cartTotals(lines) {
     estimate = courierEstimate(town, packagingFee());
   }
   const discount = codeDiscount(ok, state.code);
-  return { ok, count, subtotal, estimate, discount, total: subtotal - discount };
+  const total = subtotal - discount;
+  // Paying by MTN or Airtel Money: the network's withdrawal charge, on its
+  // own line. On courier orders it is on the toys for now; staff see it
+  // again once the courier fee is set.
+  const charge = momoFee(total, c.payment, state.settings);
+  return { ok, count, subtotal, estimate, discount, total, charge, toPay: total + charge };
 }
 
 function openCart() {
@@ -829,13 +834,17 @@ function renderCart() {
         <section class="pay-box" aria-labelledby="payTitle">
           <h3 id="payTitle">How to pay</h3>
           <p class="pay-when">Pay once we confirm your toys on WhatsApp.</p>
-          <div class="pay-total"><span>Total</span><strong>${kwacha(o.order.total)}${courierLater ? ' + courier fee' : ''}</strong></div>
-          <ul class="pay-list">${wallets.map((k) => `
+          <div class="pay-total"><span>Order total</span><strong>${kwacha(o.order.total)}${courierLater ? ' + courier fee' : ''}</strong></div>
+          <ul class="pay-list">${wallets.map((k) => {
+            const fee = momoFee(o.order.total, k, state.settings);
+            return `
             <li class="${k === chosen ? 'picked' : ''}">
               <span class="pay-name">${esc(PAYMENTS[k].label)}</span>
               <span class="pay-num">${esc(phoneSpaced(PAYMENTS[k].number))}</span>
               <button type="button" class="btn small copy" data-copy="${esc(PAYMENTS[k].number)}" aria-label="Copy the ${esc(PAYMENTS[k].label)} number">Copy</button>
-            </li>`).join('')}
+              ${fee ? `<span class="pay-send">Send <b>${kwachaExact(o.order.total + fee)}</b>${courierLater ? ' + courier fee' : ''}. That includes the ${kwachaExact(fee)} ${esc(PAYMENTS[k].label)} withdrawal charge.</span>` : ''}
+            </li>`;
+          }).join('')}
           </ul>
           <p class="pay-ref">Name: <b>${esc(PAYMENTS.mtn.name)}</b>. Reference: <b>${esc(o.order.code)}</b>.</p>
           ${chosen === 'bank' ? `<p class="pay-ref">Bank: ${esc(PAYMENTS.bank.how)}</p>` : ''}
@@ -877,6 +886,8 @@ function renderCart() {
   const yango = yangoRange(s);
   const pays = Object.entries(PAYMENTS).filter(([k]) => k !== 'cash' || how === 'pickup');
   if (!pays.some(([k]) => k === c.payment)) c.payment = 'mtn';
+  t.charge = momoFee(t.total, c.payment, s);
+  t.toPay = t.total + t.charge;
   body.innerHTML = `
     <form class="inner" id="checkout" novalidate>
       <h2 id="cartTitle">My order</h2>
@@ -908,6 +919,7 @@ function renderCart() {
       ` : ''}
       <div class="field"><span>How will you pay after we confirm?</span>
         <div class="pays">${pays.map(([k, p]) => `<button type="button" class="chip" data-set="payment" data-value="${k}" aria-pressed="${c.payment === k}">${esc(p.label)}</button>`).join('')}</div>
+        ${isMomo(c.payment) ? `<small class="pay-hint">${esc(PAYMENTS[c.payment].label)} charges a fee when we cash out, so we add their withdrawal charge to your total. ${how === 'pickup' ? 'Cash at pickup and bank transfer have' : 'Bank transfer has'} no charge.</small>` : ''}
       </div>
       <details class="note-box" ${c.note || (how === 'courier' && c.address) ? 'open' : ''}><summary>Add a note${how === 'courier' ? ' or collection point' : ''}</summary>
         ${how === 'courier' ? `<label class="field"><span>Courier collection point <small>(optional)</small></span><input type="text" name="address" value="${esc(c.address || '')}"></label>` : ''}
@@ -917,13 +929,14 @@ function renderCart() {
         <div><span>Toys</span><span>${kwacha(t.subtotal)}</span></div>
         ${t.discount ? `<div class="off"><span>${esc(state.code.code)} · ${state.code.percent}% off</span><span>-${kwacha(t.discount)}</span></div>` : ''}
         <div><span>Delivery</span><span>${how === 'pickup' ? 'Free' : how === 'yango' ? (yango ? `About ${esc(yango)}, paid to driver` : 'Paid to driver') : t.estimate !== null && town ? `About ${kwacha(t.estimate)}, confirmed later` : 'To confirm'}</span></div>
-        <div class="grand"><span>Total</span><span>${kwacha(t.total)}${how === 'courier' ? ' + delivery' : ''}</span></div>
+        ${t.charge ? `<div class="charge"><span>${esc(momoLabel(c.payment))}</span><span>${kwachaExact(t.charge)}</span></div>` : ''}
+        <div class="grand"><span>Total</span><span>${kwachaExact(t.toPay)}${how === 'courier' ? ' + delivery' : ''}</span></div>
       </div>
       <p class="error-text" id="checkoutError" role="alert"></p>
       <div class="send-bar">
         <button class="btn wa block big" type="submit" id="placeOrder" ${state.busy ? 'disabled' : ''}>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.7 7.1L4 20l1-4A8 8 0 1 1 20 12z"/></svg>
-          ${state.busy ? 'Holding your toys…' : `Send my order on WhatsApp · ${kwacha(t.total)}${how === 'courier' ? ' + delivery' : ''}`}
+          ${state.busy ? 'Holding your toys…' : `Send my order on WhatsApp · ${kwachaExact(t.toPay)}${how === 'courier' ? ' + delivery' : ''}`}
         </button>
         <p>${isShopOpen(s)
           ? `We hold your toys for ${Math.round((s.hold_minutes || 120) / 60 * 10) / 10} hours while we confirm.`
@@ -1002,6 +1015,7 @@ async function placeOrder() {
   }
 
   data.payment = c.payment;
+  data.momo_fee = momoFee(data.total, c.payment, state.settings);
   data.note = c.note || '';
   const pictures = new URL(`order.html?o=${encodeURIComponent(data.code)}&k=${encodeURIComponent(data.link_key)}`, location.href).href;
   const link = waLink(state.settings.whatsapp_number, orderMessage(data, pictures));

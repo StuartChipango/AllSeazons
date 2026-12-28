@@ -332,6 +332,11 @@ body.has-cart .more-below { bottom: calc(96px + env(safe-area-inset-bottom)); }
 .pay-name { grid-area: name; font: 700 15px var(--body); }
 .pay-num { grid-area: num; font: 700 22px var(--display); letter-spacing: .5px; }
 .pay-list .copy { grid-area: copy; min-width: 76px; min-height: 44px; }
+.pay-list li:has(.pay-send) { grid-template-areas: "name copy" "num copy" "send send"; }
+.pay-send { grid-area: send; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 15px; }
+.pay-send b { font: 700 18px var(--display); }
+.pay-hint { display: block; margin-top: 6px; font-size: 15px; color: var(--ink-2); }
+.totals .charge { color: var(--ink-2); }
 .pay-ref { margin: 6px 0 0; font-size: 15px; }
 .pay-rule { margin: 10px 0 0; font-size: 15px; font-weight: 700; }
 

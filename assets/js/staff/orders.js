@@ -1,4 +1,4 @@
-import { esc, kwacha, METHOD_LABEL, CONDITIONS, waLink, holdLabel } from '../lib.js';
+import { esc, kwacha, METHOD_LABEL, CONDITIONS, waLink, holdLabel, PAYMENTS, isMomo, momoFee, momoLabel, kwachaExact } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { refreshBadges, can, shared } from './app.js';
 import { $, $$, toast, confirmBox, ago, dateLabel, busy } from './ui.js';
@@ -86,6 +86,9 @@ function orderCard(o) {
   const items = [...o.order_items].sort((a, b) => a.id - b.id);
   const place = o.delivery_method === 'courier' ? `${o.town}${o.courier ? ' · ' + o.courier : ''}` : o.location === 'shop' ? 'In the shop' : 'Lusaka';
   const feeUnknown = o.delivery_method === 'courier' && o.delivery_fee === null;
+  // Mobile money orders: the network's withdrawal charge the customer adds.
+  const wallet = orderWallet(o);
+  const charge = o.channel === 'shop' ? 0 : momoFee(o.total, wallet, shared.settings);
   const feeOpen = o.delivery_method === 'courier' && ['held', 'confirmed', 'paid', 'packed'].includes(o.status) && can('orders');
   const actions = (NEXT[o.status] || []).map(([s, label, cls]) =>
     `<button class="btn small ${cls}" data-status="${s}" data-id="${o.id}">${label}</button>`).join('');
@@ -125,7 +128,8 @@ function orderCard(o) {
       <div class="money">
         <span>Toys ${kwacha(o.subtotal)} <small>(sale${o.discount ? `, after ${kwacha(o.discount)} off${o.discount_code ? ' with ' + esc(o.discount_code) : ''}` : ''})</small></span>
         <span>Delivery ${feeUnknown ? '<b class="warn-text">not set</b>' : o.delivery_fee ? `${kwacha(o.delivery_fee)} <small>(to courier)</small>` : o.delivery_method === 'yango' ? 'paid to driver' : 'free'}</span>
-        <strong>Customer pays ${kwacha(o.total)}${feeUnknown ? ' + courier' : ''}</strong>
+        ${charge ? `<span>${esc(momoLabel(wallet))} ${kwachaExact(charge)} <small>(customer adds it)</small></span>` : ''}
+        <strong>Customer pays ${kwachaExact(o.total + charge)}${feeUnknown ? ' + courier' : ''}</strong>
       </div>
       ${feeOpen ? feeBox(o) : ''}
       <div class="row-actions">
@@ -135,6 +139,14 @@ function orderCard(o) {
         ${actions}
       </div>
     </article>`;
+}
+
+// How the customer said they will pay: the till's record, or the website's
+// "Pays with MTN Money" note.
+function orderWallet(o) {
+  if (isMomo(o.payment_method)) return o.payment_method;
+  const said = String(o.note || '').match(/Pays with ([A-Za-z ]+?)(?: ·|$)/);
+  return said ? Object.keys(PAYMENTS).find((k) => PAYMENTS[k].label === said[1].trim()) || null : null;
 }
 
 // Courier fee: Platinum charges by parcel size, so whoever confirms the
@@ -167,7 +179,8 @@ async function setFee(o, fee, size, button) {
   const { error } = await supabase.rpc('set_delivery_fee', { p_order: o.id, p_fee: fee, p_size: size });
   busy(button, false);
   if (error) return toast(friendlyError(error), true);
-  toast(`${o.code}: courier fee ${kwacha(fee)}, customer pays ${kwacha(o.subtotal + fee)}`);
+  const charge = momoFee(o.subtotal + fee, orderWallet(o), shared.settings);
+  toast(`${o.code}: courier fee ${kwacha(fee)}, customer pays ${kwachaExact(o.subtotal + fee + charge)}${charge ? ` with the ${kwachaExact(charge)} ${PAYMENTS[orderWallet(o)].label} charge` : ''}`);
   await load();
 }
 

@@ -321,3 +321,36 @@ test('orderMessage shows the discount code and the amount off', async () => {
   assert.match(msg, /\*Discount \(FAMILY10, 10% off\):\* -K21/);
   assert.match(msg, /\*TOTAL TO PAY:\* K189/);
 });
+
+test('mobile money withdrawal charge: bands, cash out of total plus charge, cash and bank free', async () => {
+  const { momoFee, kwachaExact, payLines } = await import('../assets/js/lib.js');
+  assert.equal(momoFee(100, 'mtn'), 2.5);
+  assert.equal(momoFee(149, 'mtn'), 5, 'K149 + K2.50 cashes out K151.50, the K5 band');
+  assert.equal(momoFee(250, 'airtel'), 5);
+  assert.equal(momoFee(1500, 'mtn'), 30);
+  assert.equal(momoFee(1500, 'airtel'), 35);
+  assert.equal(momoFee(20000, 'mtn'), 60, 'above the last band the last fee is used');
+  assert.equal(momoFee(100, 'cash'), 0);
+  assert.equal(momoFee(100, 'bank'), 0);
+  assert.equal(momoFee(0, 'mtn'), 0);
+  // The shop's own table from Settings wins over the built-in one.
+  assert.equal(momoFee(100, 'mtn', { momo_fees: { mtn: [{ max: 500, fee: 4 }], airtel: [] } }), 4);
+  assert.equal(momoFee(100, 'airtel', { momo_fees: { mtn: [], airtel: [] } }), 2.5, 'an empty table falls back');
+  assert.equal(kwachaExact(102.5), 'K102.50');
+  assert.equal(kwachaExact(105), 'K105');
+  const lines = payLines(100, null, { cash: false }).join('\n');
+  assert.match(lines, /\*MTN Money\* 0762750240[\s\S]*Order K100 \+ MTN Money withdrawal charge K2\.50 = \*K102\.50\*/);
+  assert.match(lines, /Bank:\* FNB[^\n]*: \*K100\*/);
+  assert.doesNotMatch(lines, /Cash when you collect/);
+  assert.match(payLines(100, null, { cash: true }).join('\n'), /Cash when you collect: \*K100\*/);
+});
+
+test('the WhatsApp order shows the mobile money charge on its own line', () => {
+  const m = orderMessage({ ...order, delivery_method: 'pickup', location: 'lusaka', delivery_fee: 0, total: 220, payment: 'airtel', momo_fee: 5 }, '');
+  assert.match(m, /\*Airtel Money withdrawal charge:\* K5\n\*TOTAL TO PAY:\* K225\n/);
+  const cash = orderMessage({ ...order, total: 310, payment: 'cash', momo_fee: 5 }, '');
+  assert.doesNotMatch(cash, /charge:/);
+  assert.match(cash, /\*TOTAL TO PAY:\* K310\n/);
+  const later = orderMessage({ ...order, delivery_fee: null, total: 220, payment: 'mtn', momo_fee: 5 }, '');
+  assert.match(later, /\*MTN Money withdrawal charge:\* K5 \(we update it with the courier fee\)\n\*TOTAL TO PAY:\* K225 \+ courier fee/);
+});

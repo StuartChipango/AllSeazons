@@ -1,4 +1,4 @@
-import { esc, kwacha } from '../lib.js';
+import { esc, kwacha, kwachaExact, momoTable, PAYMENTS } from '../lib.js';
 import { supabase, friendlyError } from '../db.js';
 import { shared, can, ROLE_LABELS, PERMS, OWNER_ONLY } from './app.js';
 import { $, $$, toast, confirmBox, busy, seg } from './ui.js';
@@ -229,6 +229,8 @@ function render(towns, staff, activity) {
       </form>
     </section>
 
+    ${momoFeesHtml(s)}
+
     ${picturesHtml()}
 
     <section class="settings-section card-box">
@@ -343,8 +345,66 @@ function wire() {
     toast('Towns saved');
   };
 
+  wireMomoFees();
   wireAccount();
   wireTeam(run);
+}
+
+// Mobile money withdrawal charges: one table per network, "up to K… costs
+// K…". The shop and the WhatsApp invoices add the charge to mobile money
+// orders. Kept in settings.momo_fees so staff can follow the networks'
+// new prices without a code change.
+const WALLETS = ['mtn', 'airtel'];
+function momoRow(b = { max: '', fee: '' }) {
+  return `<tr data-band><td><input type="number" min="1" step="0.01" data-k="max" value="${b.max}" style="width:110px" aria-label="Up to (K)"></td>
+    <td><input type="number" min="0" step="0.01" data-k="fee" value="${b.fee}" style="width:90px" aria-label="Charge (K)"></td>
+    <td><button type="button" class="btn small ghost" data-del-band aria-label="Remove this band">×</button></td></tr>`;
+}
+function momoFeesHtml(s) {
+  const own = 'momo_fees' in s;
+  return `<section class="settings-section card-box" id="momoFees">
+      <h2>Mobile money charges</h2>
+      <p class="lead" style="margin:0 0 10px">The withdrawal charge each network takes when we cash out. Customers paying by MTN or Airtel Money see it on its own line in the basket and on WhatsApp, and add it to what they send. Cash and bank have no charge. Each band is "up to this amount, this charge".</p>
+      <div class="form-grid">${WALLETS.map((w) => `
+        <div data-wallet="${w}"><h3 style="margin:0 0 6px">${esc(PAYMENTS[w].label)}</h3>
+          <div class="table-wrap"><table class="table"><thead><tr><th>Up to (K)</th><th>Charge (K)</th><th></th></tr></thead>
+          <tbody>${momoTable(w, s).map(momoRow).join('')}</tbody></table></div>
+          <button type="button" class="btn small ghost" data-add-band="${w}" style="margin-top:6px">Add a band</button>
+        </div>`).join('')}
+      </div>
+      <small>${own ? 'Check these against the networks now and then.' : 'These are the built-in charges. They can be changed here once the shop database has the momo_fees setting.'} Airtel: Airtel Zambia tariff guide, 4 Jan 2026. MTN: not on MTN's website; from fee sites, Dec 2026, please confirm with MTN.</small>
+      ${own ? '<div class="row-actions" style="margin-top:10px"><button class="btn" id="saveMomo">Save charges</button></div>' : ''}
+    </section>`;
+}
+function wireMomoFees() {
+  const box = $('#momoFees', root);
+  if (!box) return;
+  box.addEventListener('click', (e) => {
+    const add = e.target.closest('[data-add-band]');
+    if (add) $(`[data-wallet="${add.dataset.addBand}"] tbody`, box).insertAdjacentHTML('beforeend', momoRow());
+    const del = e.target.closest('[data-del-band]');
+    if (del) del.closest('tr').remove();
+  });
+  const save = $('#saveMomo', box);
+  if (!save) return;
+  save.onclick = async () => {
+    const fees = {};
+    for (const w of WALLETS) {
+      const bands = $$(`[data-wallet="${w}"] [data-band]`, box)
+        .filter((tr) => $('[data-k="max"]', tr).value !== '' && $('[data-k="fee"]', tr).value !== '')
+        .map((tr) => ({ max: Number($('[data-k="max"]', tr).value), fee: Number($('[data-k="fee"]', tr).value) }))
+        .filter((b) => b.max > 0 && b.fee >= 0).sort((a, b) => a.max - b.max);
+      if (!bands.length) return toast(`Add at least one band for ${PAYMENTS[w].label}.`, true);
+      if (new Set(bands.map((b) => b.max)).size !== bands.length) return toast(`${PAYMENTS[w].label} has two bands with the same "up to".`, true);
+      fees[w] = bands;
+    }
+    busy(save, true);
+    const { error } = await supabase.from('settings').update({ momo_fees: fees, updated_at: new Date().toISOString() }).eq('id', 1);
+    busy(save, false);
+    if (error) return toast(friendlyError(error), true);
+    toast(`Mobile money charges saved (top band ${kwachaExact(fees.mtn.at(-1).fee)} MTN, ${kwachaExact(fees.airtel.at(-1).fee)} Airtel)`);
+    shared.refresh();
+  };
 }
 
 function wireTeam(run) {
