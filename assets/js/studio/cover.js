@@ -256,7 +256,7 @@ function blobTag(ctx, { x, y, k, tilt = -0.08, top = '', words }) {
     fitFont(ctx, words, 700, r * 0.72, r * 1.5);
     ctx.fillText(words, 0, r * 0.14);
   } else {
-    fitFont(ctx, words, 700, r * 0.56, r * 1.5);
+    fitFont(ctx, words, 700, r * 0.6, r * 1.55);
     ctx.fillText(words, 0, r * 0.05);
   }
   ctx.restore();
@@ -270,7 +270,7 @@ export function drawTiles(ctx, { cards = [], from }) {
   const order = spots.map((p, i) => ({ p, c: list[i], i })).reverse();
   for (const { p: [x, y, size, tilt, tx, ty], c, i } of order) {
     glazedTile(ctx, c.img, { x, y, size, tilt, lean: LEAN[i], flare: i === 0 ? 1 : i === 2 ? 0.7 : 0, trail: TRAIL[i] });
-    if (c.price) blobTag(ctx, { x: x + size * tx * 0.95, y: y + size * ty * 0.9, k: size > 300 ? 0.66 : 0.52, tilt: tilt * 0.6 - 0.07, words: c.price });
+    if (c.price) blobTag(ctx, { x: x + size * tx * 0.95, y: y + size * ty * 0.9, k: size > 300 ? 0.72 : 0.6, tilt: tilt * 0.6 - 0.07, words: c.price });
   }
   if (from) blobTag(ctx, { x: 196, y: 650, k: 1.5, tilt: -0.1, top: 'from', words: from });
 }
