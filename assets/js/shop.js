@@ -346,17 +346,19 @@ function cardHtml(t, i = 99) {
   const sold = t.status === 'sold';
   const hold = t.status === 'reserved';
   const promo = !sold && promoOf(t);
-  const ribbon = sold ? '<span class="ribbon sold">Sold</span>'
-    : hold ? '<span class="ribbon hold">On hold</span>'
+  // One tag over the top left corner, in the same tilted style as the promo tag.
+  const tagOf = (kind, word) => `<span class="promo-tag ${kind}"><span class="label">${word}</span></span>`;
+  const ribbon = sold ? tagOf('sold', 'Sold')
+    : hold ? tagOf('hold', 'On hold')
     : promo ? ''
-    : isNewStock(t) ? '<span class="ribbon fresh">New stock</span>'
-    : isSpecial(t) ? '<span class="ribbon">Special</span>' : '';
+    : isNewStock(t) ? tagOf('fresh', 'New stock')
+    : isSpecial(t) ? tagOf('deal', 'Special') : '';
   const button = sold || hold ? '' : addButton(t.id, inCart(t.id));
   return `
     <article class="card for-${esc(t.audience || 'neutral')} ${sold ? 'is-sold' : ''} ${hold ? 'is-hold' : ''} ${promo ? 'is-promo' : ''}" data-id="${t.id}">
-      ${promo ? promoTagHtml(t, promo) : ''}
+      ${promo ? promoTagHtml(t, promo) : ribbon}
+      <span class="cond ${t.condition === 'new' ? 'new' : ''}">${esc(CONDITIONS[t.condition] || 'Used')}</span>
       <button class="pic" data-open="${t.id}" aria-label="See ${esc(t.name)}${promo ? ', ' + esc(promo.label) : ''}">
-        ${ribbon}<span class="cond ${t.condition === 'new' ? 'new' : ''}">${esc(CONDITIONS[t.condition] || 'Used')}</span>
         ${moreHtml(t)}
         <img ${i < 4 ? `src="${esc(thumbUrl(t))}" fetchpriority="${i < 2 ? 'high' : 'auto'}"` : `data-src="${esc(thumbUrl(t))}"`} alt="${esc(t.name)}" decoding="async" width="480" height="480">
       </button>

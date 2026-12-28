@@ -89,31 +89,36 @@
 .status:empty { display: none; }
 .sold-intro { background: #fff; border: 2px dashed var(--ink); border-radius: 18px; padding: 12px 16px; color: var(--ink-2); font-size: 16px; margin: 0 0 12px; }
 
-.grid { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 640px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+.grid { display: grid; gap: 24px 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-top: 6px; }
+@media (min-width: 640px) { .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 20px; } }
 @media (min-width: 960px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
-/* Clean card: plain photo, USED/NEW corner, blue or pink outline. */
+/* Clean card: plain photo, blue or pink outline. Its tags sit over the
+   photo's top corners and reach past the card's edge, so the card itself
+   does not clip; the photo keeps the rounded corners instead. */
 .card {
   position: relative; display: flex; flex-direction: column;
-  border-radius: var(--radius); overflow: hidden; background: #fff;
+  border-radius: var(--radius); background: #fff;
   border: 2.5px solid var(--ink); box-shadow: var(--pop-sm);
-  content-visibility: auto; contain-intrinsic-size: 260px;
 }
 .card.for-boys { box-shadow: 0 4px 0 var(--blue); }
 .card.for-girls { box-shadow: 0 4px 0 var(--pink); }
 .card .pic {
   position: relative; display: block; width: 100%; aspect-ratio: 1; overflow: hidden;
   background: #f4eef1; cursor: pointer; border: 0; padding: 0;
+  border-radius: calc(var(--radius) - 2.5px) calc(var(--radius) - 2.5px) 0 0;
 }
 .card .pic img { width: 100%; height: 100%; object-fit: cover; }
+/* USED / NEW: the same red and gold blob as on the social media frames,
+   over the photo's top right corner. */
 .cond {
-  position: absolute; left: 8px; top: 8px; z-index: 2;
-  padding: 2px 8px; border-radius: 9px; border: 2px solid var(--ink); font: 700 13px var(--display); letter-spacing: 0.04em;
-  text-transform: uppercase; background: #fff; color: var(--ink);
+  position: absolute; right: -9px; top: -12px; z-index: 3; pointer-events: none;
+  display: grid; place-items: center; width: 60px; height: 63px; padding-bottom: 5px;
+  background: url(../img/tags/tag-used.svg) center / 100% 100% no-repeat;
+  color: #fff; font: 700 17px/1 var(--display); transform: rotate(5deg);
 }
-/* NEW stands out in gold (the same gold as the NEW badge on social pictures). */
-.cond.new { background: #f6b400; color: var(--ink); }
+.cond.new { background-image: url(../img/tags/tag-new.svg); color: var(--ink); }
+@media (min-width: 640px) { .cond { width: 68px; height: 71px; font-size: 19px; } }
 .card .body { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .card .body > .price { margin-bottom: 6px; }
 .card .name { font: 700 17px/1.2 var(--body); }
@@ -130,25 +135,21 @@
 .card .add:active { transform: translateY(2px); box-shadow: none; }
 .card .add.in-cart { background: var(--green); color: var(--ink); }
 
-.ribbon {
-  position: absolute; right: 8px; top: 8px; z-index: 2;
-  padding: 2px 8px; border-radius: 9px; font: 700 13px var(--display);
-  background: var(--yellow); color: var(--ink); border: 2px solid var(--ink);
-}
-.ribbon.hold { background: #fff; }
-.ribbon.sold { background: var(--ink); color: #fff; }
-/* Small "New stock" tag on a toy staff relisted in the last 14 days. */
-.ribbon.fresh, .tag.fresh { background: #2fbf71; color: #fff; }
+/* Deals, New stock, Sold and On hold use the same tilted tag as the
+   Christmas promo, over the photo's top left corner. */
+.promo-tag.deal .label { background: var(--yellow); color: var(--ink); }
+.promo-tag.fresh .label { background: var(--blue); color: var(--ink); }
+.promo-tag.sold .label { background: var(--ink); color: #fff; }
+.promo-tag.hold .label { background: #fff; color: var(--ink); }
+/* Small "New stock" tag on the toy's own page. */
+.tag.fresh { background: #2fbf71; color: #fff; }
 .card.is-sold .pic img, .card.is-hold .pic img { filter: grayscale(0.35); opacity: 0.8; }
 
 /* Promo (such as the Christmas Promo): a big red tag with Santa or the elf
    over the card's top corner, reaching past the card's edge. The card lets
    it show outside (no clipping), so the photo keeps the rounded corners. */
 .card { container-type: inline-size; }
-.card.is-promo { overflow: visible; content-visibility: visible; z-index: 1; }
-.card.is-promo .pic { border-radius: calc(var(--radius) - 2.5px) calc(var(--radius) - 2.5px) 0 0; }
-.card.is-promo .cond { top: auto; bottom: 8px; }
-.card.is-promo .more { left: auto; right: 8px; }
+.card.is-promo { z-index: 1; }
 .promo-tag {
   position: absolute; z-index: 3; left: -8px; top: -10px; display: flex; align-items: center;
   transform: rotate(-4deg); transform-origin: 0 50%; pointer-events: none;

@@ -688,3 +688,9 @@ html.cam-open, html.cam-open body { overflow: hidden; }
   background: var(--orange); color: #fff; border: 2.5px solid var(--ink); border-radius: 18px; box-shadow: var(--pop-sm);
   padding: 12px 14px; margin: 0 0 14px; text-decoration: none; font-size: 16px; }
 .alert-nudge span { font-weight: 700; font-size: 15px; white-space: nowrap; }
+
+/* Snap page: three photo tips and a link to the one-page photo guide. */
+.photo-tips { display: grid; gap: 2px; margin: 12px 0 4px; padding: 10px 14px; background: var(--pink); border: 2px solid var(--ink); border-radius: 16px; font-size: 15px; }
+.photo-tips b { font: 700 16px var(--display); }
+.photo-tips span::before { content: '\2713  '; font-weight: 700; }
+.photo-tips a { justify-self: start; margin-top: 4px; font: 600 15px var(--display); color: var(--ink); }
