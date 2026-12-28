@@ -13,7 +13,8 @@
 // app's Social media pack (studio/cover.js). ?cat=Learning%20Toys for one,
 // ?px=1080 for the size, ?w=360px for how wide each shows here.
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../../assets/js/config.js';
-import { coverFacts, renderCover, loadCoverAssets, COVER_LOOKS } from '../../assets/js/studio/cover.js';
+import { coverFacts, renderCover } from '../../assets/js/studio/cover.js';
+import { loadStudioAssets } from '../../assets/js/studio/render.js';
 import { loadBitmap } from '../../assets/js/frame.js';
 const q = new URLSearchParams(location.search);
 if (q.get('w')) document.documentElement.style.setProperty('--w', q.get('w'));
@@ -24,21 +25,18 @@ const res = await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,category,
 const toys = await res.json();
 const photo = (t) => `${SUPABASE_URL}/storage/v1/object/public/toys/${t.photo_path || t.image_path}`;
 const cats = q.get('cat') ? q.getAll('cat') : [...new Set(toys.map((t) => t.category).filter(Boolean))].sort();
-const { images, fonts } = await loadCoverAssets();
-const looks = q.get('look') ? q.getAll('look') : Object.keys(COVER_LOOKS);
+const images = await loadStudioAssets();
 for (const cat of cats) {
   const facts = coverFacts(toys.filter((t) => t.category === cat), cat, photo);
   const cards = [];
   for (const t of facts.toys) {
     try { cards.push({ img: await loadBitmap(await (await fetch(t.url)).blob()), price: t.price }); } catch {}
   }
-  for (const look of looks) {
-    const c = renderCover({ ...facts, cards, look }, images, fonts, px);
-    const f = document.createElement('figure');
-    f.append(c);
-    f.insertAdjacentHTML('beforeend', `<figcaption>${look}: ${cat}, ${facts.count} toys, from ${facts.from}</figcaption>`);
-    document.getElementById('out').append(f);
-  }
+  const c = renderCover({ ...facts, cards }, images, px);
+  const f = document.createElement('figure');
+  f.append(c);
+  f.insertAdjacentHTML('beforeend', `<figcaption>${cat}: ${facts.count} toys, from ${facts.from}</figcaption>`);
+  document.getElementById('out').append(f);
 }
 document.body.dataset.done = '1';
 </script>
