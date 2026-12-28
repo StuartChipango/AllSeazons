@@ -342,7 +342,7 @@ function plasticText(ctx, words, x, y, size, { face = BLUE_C, side = SIDES[BLUE_
   g.fillText(words, pad, by);
   g.globalCompositeOperation = 'source-atop';
   // Rounded bevel: a darker rim at the bottom right, light at the top left.
-  g.fillStyle = shade(face, -0.22);
+  g.fillStyle = face === '#ffffff' ? mix('#ffffff', side[1], 0.6) : shade(face, -0.22);
   g.fillRect(0, 0, W, H);
   g.filter = `blur(${size * 0.035 * k}px)`;
   g.fillStyle = faceFill;
