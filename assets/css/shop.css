@@ -246,6 +246,8 @@ body.has-cart .more-below { bottom: calc(96px + env(safe-area-inset-bottom)); }
 .toy-actions .btn.big { min-height: 62px; font-size: 21px; }
 .btn.buy { background: var(--orange); color: #fff; }
 .in-order { margin: 0; text-align: center; font: 700 18px var(--display); color: var(--ok); }
+.toy-detail .baby-safe { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 12px; padding: 12px 14px; background: #eef6fa; border: 2px solid var(--blue); border-radius: 16px; font-size: 16px; line-height: 1.4; color: var(--ink); }
+.toy-detail .baby-safe > span:first-child { font-size: 22px; line-height: 1; flex: none; }
 .tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .tag { padding: 5px 12px; border-radius: 12px; border: 2px solid var(--ink); background: #fff; font-size: 16px; font-weight: 700; }
 .tag.boys { background: var(--blue); } .tag.girls { background: var(--pink); } .tag.neutral { background: #e8f5c8; }

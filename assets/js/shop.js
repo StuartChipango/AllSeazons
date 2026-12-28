@@ -636,6 +636,12 @@ function askLink(t) {
   return waLink(state.settings.whatsapp_number, `Hi All Seazons! I'd like to ask about the ${t.name} (${t.code}), ${kwacha(effectivePrice(t))}. ${page}`);
 }
 
+// Baby toys (age 0-2) get a short small-parts line on the toy sheet.
+function babySafetyHtml(t) {
+  if (t.age_range !== '0-2' || t.status === 'sold') return '';
+  return `<p class="baby-safe"><span aria-hidden="true">👶</span><span><b>For little ones:</b> please check every piece before play and stay close while they play. Small parts can be a choking risk for children under 3.</span></p>`;
+}
+
 function openToy(t) {
   const sold = t.status === 'sold';
   const hold = t.status === 'reserved';
@@ -664,6 +670,7 @@ function openToy(t) {
         ${t.brand ? `<span class="tag">${esc(t.brand)}</span>` : ''}
         ${t.quantity > 1 && !sold ? `<span class="tag">${t.quantity} in stock</span>` : ''}
       </div>
+      ${babySafetyHtml(t)}
       ${t.description ? `<p>${esc(t.description)}</p>` : ''}
       <p class="meta" style="color:var(--muted);font-size:13px">Toy code ${esc(t.code)}</p>
     </div>`;
