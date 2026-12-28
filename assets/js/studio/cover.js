@@ -293,9 +293,8 @@ function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail, shape = 's
       const iw = (img.naturalWidth || img.width) * place.s;
       const ih = (img.naturalHeight || img.height) * place.s;
       ctx.save();
-      ctx.beginPath();
+      tilePath(ctx, shape, h - b * 0.5); // starts the path
       ctx.rect(-h * 1.6, -h * 1.8, size * 1.6, h * 1.25);
-      tilePath(ctx, shape, h - b * 0.5);
       ctx.clip('evenodd');
       ctx.shadowColor = 'rgba(35,31,32,.35)';
       ctx.shadowBlur = size * 0.03 * k;
