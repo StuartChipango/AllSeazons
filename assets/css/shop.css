@@ -400,14 +400,14 @@ summary::-webkit-details-marker { display: none; }
 .finder-top .close { position: static; float: none; margin: 0; }
 .finder-back { min-height: 44px; padding: 0 12px; border: 2.5px solid var(--ink); border-radius: 14px; background: #fff;
   font: 700 16px var(--display); color: var(--ink); cursor: pointer; }
-.finder-dots { display: flex; gap: 6px; }
-.finder-dots i { width: 10px; height: 10px; border-radius: 99px; border: 2px solid var(--ink); background: #fff; transition: width .2s; }
+.finder-dots { display: flex; align-items: center; gap: 6px; }
+.finder-dots i { display: block; flex: none; width: 10px; height: 10px; border-radius: 99px; border: 2px solid var(--ink); background: #fff; transition: width .2s; }
 .finder-dots i.done { background: var(--blue); }
 .finder-dots i.now { width: 26px; background: var(--pink); }
 .finder-inner { position: relative; padding-top: 10px; }
-.finder-mascot { position: absolute; right: 16px; top: 2px; width: 62px; }
-.finder-kicker { margin: 0 80px 4px 0; font: 600 15px var(--display); color: var(--ink-2); }
-.finder h2 { font: 700 27px/1.15 var(--display); margin: 0 80px 16px 0; }
+.finder-mascot { position: absolute; right: 18px; top: 0; width: 46px; }
+.finder-kicker { margin: 0 64px 4px 0; font: 600 15px var(--display); color: var(--ink-2); }
+.finder h2 { font: 700 27px/1.15 var(--display); margin: 0 64px 16px 0; }
 .finder-opts { display: grid; gap: 10px; }
 .fopt {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 70px; padding: 10px 12px;

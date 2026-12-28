@@ -443,7 +443,10 @@ function sectionHtml(s) {
   const head = `<div class="sec-head"><h2><span aria-hidden="true">${s.icon}</span> ${esc(s.title)}${small}</h2>${toggle}</div>`;
   const sub = s.sub ? `<p class="sec-sub"><span>${esc(s.sub)}</span><button type="button" class="sec-change" data-finder-open>Change</button></p>` : '';
   const note = s.note ? `<p class="sold-intro">${esc(s.note)}</p>` : '';
-  if (!n) return `<section class="sec" data-sec="${esc(s.key)}">${head}${sub}${s.empty || emptyHtml()}</section>`;
+  // While only the first screen of toys is in, "no toys match" would be wrong
+  // (a link to learning toys showed it for a second): say it is loading.
+  const none = state.partial && s.main ? '<p class="status">Loading the toys…</p>' : s.empty || emptyHtml();
+  if (!n) return `<section class="sec" data-sec="${esc(s.key)}">${head}${sub}${none}</section>`;
   return `<section class="sec" data-sec="${esc(s.key)}">${head}${sub}${note}
     <div class="grid">${s.toys.slice(0, shown).map((t, i) => cardHtml(t, s.main ? i : 99)).join('')}</div>
     ${state.partial && s.main ? '<p class="status">Loading the rest of the toys…</p>'
@@ -1186,11 +1189,14 @@ function finderSections(list, soldSection) {
   const ageWord = f.age ? `age ${ageWords(f.age)}` : '';
   if (n) {
     const inList = new Set(list.map((t) => t.id));
-    const rest = sorted(state.toys.filter((t) => !inList.has(t.id) && (!f.age || t.age_range === f.age)));
+    // Same child (age, boy or girl), any kind of toy and any price.
+    const rest = sorted(state.toys.filter((t) => !inList.has(t.id) && matches(t, { noSearch: true }, { ...f, category: '', budget: 0, condition: '', q: '' })));
+    const forWho = f.who === 'boy' ? 'a boy' : f.who === 'girl' ? 'a girl' : '';
+    const restTitle = forWho || ageWord ? `More for ${[forWho, ageWord].filter(Boolean).join(', ')}` : 'More toys in the shop';
     return [
       { key: 'pick', share: true, clear: true, main: true, noCount: true, icon: '🎯', sub,
         title: state.partial ? 'Toys that match' : `${n} ${n === 1 ? 'toy matches' : 'toys match'}`, toys: list },
-      { key: 'rest', title: ageWord ? `More toys for ${ageWord}` : 'More toys in the shop', icon: '🎁', toys: rest, start: 8 },
+      { key: 'rest', title: restTitle, icon: '🎁', toys: rest, start: 8 },
       soldSection,
     ];
   }
