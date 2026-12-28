@@ -599,7 +599,7 @@ function renderCartCount() {
   const n = lines.reduce((s, c) => s + c.qty, 0);
   $('#cartCount').textContent = n;
   $('#cartWord').textContent = n === 1 ? 'toy' : 'toys';
-  $('#cartTotal').textContent = `${kwacha(lines.reduce((s, l) => s + effectivePrice(l.toy) * l.qty, 0))} →`;
+  $('#cartTotal').textContent = `${kwacha(lines.reduce((s, l) => s + effectivePrice(l.toy) * l.qty, 0) - codeDiscount(lines, state.code))} →`;
   $('#cartBtn').hidden = !n;
   document.body.classList.toggle('has-cart', n > 0);
 }
