@@ -275,6 +275,13 @@ export function drawTiles(ctx, { cards = [], from }) {
 
 const BLUE_C = '#81b4cc';
 const PINK_C = '#f2cce5';
+// The sides of the letters: [deep, light], saturated so they never look grey.
+const SIDES = { '#81b4cc': ['#3d7694', '#6aa3bf'], '#f2cce5': ['#c06fa3', '#e0a6cc'] };
+function mix(a, b, t) {
+  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(',')})`;
+}
 function shade(hex, f) {
   const n = parseInt(hex.slice(1), 16);
   const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f));
@@ -285,7 +292,7 @@ function shade(hex, f) {
 // shadow under them, a solid side in a deeper shade of the face colour, a
 // thin ink outline, and a face with a rounded bevel and a glossy top.
 // x is the left edge, y the baseline (1080 grid). Returns the width.
-function plasticText(ctx, words, x, y, size, { face = BLUE_C, depth = size * 0.13 } = {}) {
+function plasticText(ctx, words, x, y, size, { face = BLUE_C, side = SIDES[BLUE_C], depth = size * 0.13 } = {}) {
   const k = unit(ctx);
   ctx.save();
   ctx.font = `700 ${size}px Fredoka, sans-serif`;
@@ -312,7 +319,7 @@ function plasticText(ctx, words, x, y, size, { face = BLUE_C, depth = size * 0.1
   const steps = Math.max(4, Math.round(depth));
   for (let s = steps; s >= 1; s--) {
     const i = (s / steps) * depth;
-    ctx.fillStyle = shade(face, -0.28 - 0.18 * (s / steps));
+    ctx.fillStyle = mix(side[1], side[0], s / steps);
     ctx.fillText(words, x + i * dx, y + i);
   }
   // The face, on its own canvas so the bevel and gloss stay inside the letters.
@@ -373,8 +380,9 @@ function headline3D(ctx, { title, theme }) {
     while (size > 60 && (ctx.font = `700 ${size}px Fredoka, sans-serif`, ctx.measureText(w).width > 420)) size -= 4;
   }
   ctx.restore();
-  plasticText(ctx, l1, 66, 262, size, { face });
-  if (l2) plasticText(ctx, l2, 66, 262 + size * 1.04, size, { face: theme === 'pink' ? BLUE_C : PINK_C });
+  plasticText(ctx, l1, 66, 262, size, { face, side: SIDES[face] });
+  // Second line white, with sides in the same colour, so it pops off the blob.
+  if (l2) plasticText(ctx, l2, 66, 262 + size * 1.04, size, { face: '#ffffff', side: SIDES[face] });
 }
 
 // The foot: the website as small plastic letters (blue "allseazons", pink
@@ -389,8 +397,8 @@ function footer3D(ctx, { site = 'allseazons.shop', wa = '0762 750 240' }) {
   const total = ctx.measureText(a + b).width;
   ctx.restore();
   let x = 540 - total / 2 - 4;
-  x += plasticText(ctx, a, x, 990, size, { face: BLUE_C, depth: 6 });
-  if (b) plasticText(ctx, b, x, 990, size, { face: PINK_C, depth: 6 });
+  x += plasticText(ctx, a, x, 990, size, { face: BLUE_C, side: SIDES[BLUE_C], depth: 6 });
+  if (b) plasticText(ctx, b, x, 990, size, { face: PINK_C, side: SIDES[PINK_C], depth: 6 });
   // Band: pink on the left, blue on the right, meeting in a soft wave.
   const top = 1022;
   ctx.fillStyle = PINK_C;
@@ -402,7 +410,7 @@ function footer3D(ctx, { site = 'allseazons.shop', wa = '0762 750 240' }) {
   ctx.lineTo(1080, top); ctx.lineTo(1080, 1080); ctx.closePath(); ctx.fill();
   ctx.fillStyle = INK;
   ctx.textBaseline = 'middle';
-  ctx.font = '600 28px Fredoka, sans-serif';
+  ctx.font = '700 28px Fredoka, sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText(`WhatsApp ${wa}`, 270, top + 30);
   ctx.fillText('Delivery across Zambia', 810, top + 30);
