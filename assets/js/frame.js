@@ -112,7 +112,7 @@ const BLOB = [79.2, 79.1, 79.8, 80.5, 80.9, 80.4, 79.0, 76.9, 75.4, 74.1, 74.4, 
   77.7, 79.0, 79.3, 79.0, 78.1, 77.0, 76.2, 76.3, 77.6, 79.5, 81.4, 82.7, 83.4, 83.1, 81.9, 80.3];
 const BLOB_CENTRE = { x: 991.8, y: 89.1 };
 
-function blobPath(ctx, cx, cy, k = 1) {
+export function blobPath(ctx, cx, cy, k = 1) {
   const n = BLOB.length;
   const at = (i) => {
     const t = (2 * Math.PI * i) / n;
