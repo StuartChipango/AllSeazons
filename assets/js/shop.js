@@ -1235,7 +1235,9 @@ function showCode() {
   bar.hidden = false;
 }
 async function checkCode(code) {
-  const { data, error } = await supabase.rpc('check_discount_code', { p_code: code });
+  let { data, error } = await supabase.rpc('check_discount_code', { p_code: code });
+  // PREVIEW ONLY: the database has no codes yet, so FAMILY10 is faked here.
+  if (error && code === 'FAMILY10') { data = { code, label: 'Community group', percent: 10, full_price_only: true, ends_at: '2027-01-31T21:59:00Z' }; error = null; }
   if (error) return;
   if (data) {
     state.code = data;
