@@ -1133,7 +1133,7 @@ function renderFinder() {
     </button>`;
   }).join('');
   const total = finder.asks.length;
-  const dots = finder.asks.map((_, i) => `<i class="${i < finder.step ? 'done' : i === finder.step ? 'now' : ''}"></i>`).join('');
+  const dots = finder.asks.map((_, i) => `<i class="${i < finder.step ? 'past' : i === finder.step ? 'here' : ''}"></i>`).join('');
   const cat = state.filter.category;
   const kicker = cat ? `${cat} · ${total === 1 ? 'one quick tap' : `${total} quick taps`}` : `Find the right toy in ${total === 1 ? 'one tap' : `${total} taps`}`;
   const html = `
