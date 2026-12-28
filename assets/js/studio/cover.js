@@ -56,23 +56,19 @@ const SPOTS = {
 const text = (o) => ({ id: uid(), kind: 'text', s: 1, font: 'round', size: 60, maxW: 900, ...o });
 
 // The page under the photos: background, pattern, light, stage, logo and
-// words. The photo tiles, price tags and from-price are drawn on top of it
-// (drawTiles), as they are not post maker layers.
-export function coverPage({ title, line, count, theme, site = 'allseazons.shop', wa = '0762 750 240' }) {
+// the short line. The 3D headline, photo tiles, price tags, from-price and
+// footer are drawn on top of it (drawCoverTop), as they are not post maker
+// layers.
+export function coverPage({ title, line, theme }) {
   const th = theme || coverTheme(title);
-  const [l1, l2] = headlineLines(title);
+  const [, l2] = headlineLines(title);
   const left = 66;
   const layers = [
     { id: uid(), kind: 'deco', type: 'pattern', x: 0, y: 0, s: 1 },
     { id: uid(), kind: 'deco', type: 'spot', x: 0, y: 0, s: 1, cx: 740, cy: 560, r: 560 },
     { id: uid(), kind: 'deco', type: 'stage', x: 0, y: 0, s: 1, top: 925, rise: 130 },
-    count ? text({ text: `${count} toy${count === 1 ? '' : 's'} in the shop`, x: left, y: 98, anchor: 'left', align: 'left', size: 34, maxW: 520, color: INK }) : null,
     { id: uid(), kind: 'sticker', s: 1, src: 'logo', x: 930, y: 96, h: 104 },
-    text({ text: l1, x: left, y: 228, anchor: 'left', align: 'left', size: 104, maxW: 430, maxLines: 1, color: INK }),
-    l2 ? text({ text: l2, x: left, y: 340, anchor: 'left', align: 'left', size: 104, maxW: 430, maxLines: 1, color: '#ffffff', style: 'sticker', glow: INK, outline: INK }) : null,
-    text({ text: line || COVER_LINES[title] || DEFAULT_LINE, x: left, y: l2 ? 446 : 340, anchor: 'left', align: 'left', size: 40, font: 'soft', maxW: 410, color: INK, lh: 1.2 }),
-    text({ text: site, x: 540, y: 990, size: 60, maxW: 980, color: INK }),
-    text({ text: `WhatsApp ${wa}  ·  Delivery across Zambia`, x: 540, y: 1045, size: 28, font: 'soft', maxW: 980, color: '#4a4356' }),
+    text({ text: line || COVER_LINES[title] || DEFAULT_LINE, x: left, y: l2 ? 462 : 350, anchor: 'left', align: 'left', size: 40, font: 'soft', maxW: 410, color: INK, lh: 1.2 }),
   ].filter(Boolean);
   return { theme: th, layers };
 }
@@ -275,15 +271,156 @@ export function drawTiles(ctx, { cards = [], from }) {
   if (from) blobTag(ctx, { x: 196, y: 650, k: 1.5, tilt: -0.1, top: 'from', words: from });
 }
 
+// ---------- soft plastic 3D type ----------
+
+const BLUE_C = '#81b4cc';
+const PINK_C = '#f2cce5';
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f));
+  return `rgb(${c.join(',')})`;
+}
+
+// Words as chunky soft-plastic letters, like a toy's moulded name: a soft
+// shadow under them, a solid side in a deeper shade of the face colour, a
+// thin ink outline, and a face with a rounded bevel and a glossy top.
+// x is the left edge, y the baseline (1080 grid). Returns the width.
+function plasticText(ctx, words, x, y, size, { face = BLUE_C, depth = size * 0.13 } = {}) {
+  const k = unit(ctx);
+  ctx.save();
+  ctx.font = `700 ${size}px Fredoka, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+  const w = ctx.measureText(words).width;
+  const dx = 0.42;
+  // Soft shadow on the page.
+  ctx.save();
+  const far = 6000;
+  ctx.shadowColor = 'rgba(35,31,32,.28)';
+  ctx.shadowBlur = size * 0.14 * k;
+  ctx.shadowOffsetX = far * k;
+  ctx.shadowOffsetY = depth * 1.4 * k;
+  ctx.fillStyle = '#000';
+  ctx.fillText(words, x - far + depth * dx, y);
+  ctx.restore();
+  // Ink outline round the whole letter block.
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = size * 0.085;
+  for (let i = depth; i >= 0; i -= Math.max(1, depth / 10)) ctx.strokeText(words, x + i * dx, y + i);
+  // The side: deep at the back, lighter near the face.
+  const steps = Math.max(4, Math.round(depth));
+  for (let s = steps; s >= 1; s--) {
+    const i = (s / steps) * depth;
+    ctx.fillStyle = shade(face, -0.28 - 0.18 * (s / steps));
+    ctx.fillText(words, x + i * dx, y + i);
+  }
+  // The face, on its own canvas so the bevel and gloss stay inside the letters.
+  const pad = size * 0.2;
+  const W = w + 2 * pad;
+  const H = size * 1.5;
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(W * k);
+  c.height = Math.ceil(H * k);
+  const g = c.getContext('2d');
+  g.scale(k, k);
+  g.font = ctx.font;
+  g.textBaseline = 'alphabetic';
+  const by = size * 1.1;
+  const top = by - size * 0.78;
+  const faceFill = g.createLinearGradient(0, top, 0, by);
+  faceFill.addColorStop(0, shade(face, 0.32));
+  faceFill.addColorStop(1, face);
+  g.fillStyle = faceFill;
+  g.fillText(words, pad, by);
+  g.globalCompositeOperation = 'source-atop';
+  // Rounded bevel: a darker rim at the bottom right, light at the top left.
+  g.fillStyle = shade(face, -0.22);
+  g.fillRect(0, 0, W, H);
+  g.filter = `blur(${size * 0.035 * k}px)`;
+  g.fillStyle = faceFill;
+  g.fillText(words, pad - size * 0.025, by - size * 0.04);
+  g.filter = 'none';
+  // Gloss on the upper half, and a fine highlight line near the top edge.
+  const gloss = g.createLinearGradient(0, top, 0, top + size * 0.5);
+  gloss.addColorStop(0, 'rgba(255,255,255,.75)');
+  gloss.addColorStop(0.55, 'rgba(255,255,255,.18)');
+  gloss.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gloss;
+  g.fillRect(0, top - size * 0.1, W, size * 0.5);
+  g.filter = `blur(${size * 0.012 * k}px)`;
+  g.fillStyle = 'rgba(255,255,255,.55)';
+  g.fillText(words, pad - size * 0.012, by - size * 0.012);
+  g.globalCompositeOperation = 'source-atop';
+  g.filter = 'none';
+  g.fillStyle = faceFill;
+  g.globalAlpha = 0.6;
+  g.fillText(words, pad + size * 0.01, by + size * 0.01);
+  g.globalAlpha = 1;
+  ctx.drawImage(c, x - pad, y - by, W, H);
+  ctx.restore();
+  return w;
+}
+
+function headline3D(ctx, { title, theme }) {
+  const [l1, l2] = headlineLines(title);
+  // Letters in the page colour, standing on the blob of the other colour.
+  const face = theme === 'pink' ? PINK_C : BLUE_C;
+  ctx.save();
+  let size = 112;
+  ctx.font = `700 ${size}px Fredoka, sans-serif`;
+  for (const w of [l1, l2].filter(Boolean)) {
+    while (size > 60 && (ctx.font = `700 ${size}px Fredoka, sans-serif`, ctx.measureText(w).width > 420)) size -= 4;
+  }
+  ctx.restore();
+  plasticText(ctx, l1, 66, 262, size, { face });
+  if (l2) plasticText(ctx, l2, 66, 262 + size * 1.04, size, { face: theme === 'pink' ? BLUE_C : PINK_C });
+}
+
+// The foot: the website as small plastic letters (blue "allseazons", pink
+// ".shop") and a pink and blue band with a soft wave for WhatsApp and
+// delivery.
+function footer3D(ctx, { site = 'allseazons.shop', wa = '0762 750 240' }) {
+  const dot = site.lastIndexOf('.');
+  const [a, b] = dot > 0 ? [site.slice(0, dot), site.slice(dot)] : [site, ''];
+  const size = 58;
+  ctx.save();
+  ctx.font = `700 ${size}px Fredoka, sans-serif`;
+  const total = ctx.measureText(a + b).width;
+  ctx.restore();
+  let x = 540 - total / 2 - 4;
+  x += plasticText(ctx, a, x, 990, size, { face: BLUE_C, depth: 6 });
+  if (b) plasticText(ctx, b, x, 990, size, { face: PINK_C, depth: 6 });
+  // Band: pink on the left, blue on the right, meeting in a soft wave.
+  const top = 1022;
+  ctx.fillStyle = PINK_C;
+  ctx.fillRect(0, top, 1080, 58);
+  ctx.fillStyle = BLUE_C;
+  ctx.beginPath();
+  ctx.moveTo(520, 1080);
+  ctx.bezierCurveTo(540, 1050, 520, top + 18, 560, top);
+  ctx.lineTo(1080, top); ctx.lineTo(1080, 1080); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = INK;
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 28px Fredoka, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`WhatsApp ${wa}`, 270, top + 30);
+  ctx.fillText('Delivery across Zambia', 810, top + 30);
+  ctx.restore();
+}
+
 // The whole cover as a canvas of px x px.
 export function renderCover(opts, images, px = 2160) {
-  const canvas = renderPage(coverPage(opts), images, px);
+  const th = opts.theme || coverTheme(opts.title);
+  const canvas = renderPage(coverPage({ ...opts, theme: th }), images, px);
   const ctx = canvas.getContext('2d');
   ctx.save();
   ctx.scale(px / 1080, px / 1080);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
+  headline3D(ctx, { title: opts.title, theme: th });
   drawTiles(ctx, opts);
+  footer3D(ctx, opts);
   ctx.restore();
   return canvas;
 }
