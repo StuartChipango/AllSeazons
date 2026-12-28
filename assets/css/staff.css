@@ -688,3 +688,5 @@ html.cam-open, html.cam-open body { overflow: hidden; }
   background: var(--orange); color: #fff; border: 2.5px solid var(--ink); border-radius: 18px; box-shadow: var(--pop-sm);
   padding: 12px 14px; margin: 0 0 14px; text-decoration: none; font-size: 16px; }
 .alert-nudge span { font-weight: 700; font-size: 15px; white-space: nowrap; }
+.q-head { align-items: center; }
+.q-head .q-clear { margin-left: auto; }

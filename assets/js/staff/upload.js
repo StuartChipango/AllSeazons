@@ -3,7 +3,7 @@ import { readZip } from '../unzip.js';
 import { friendlyError } from '../db.js';
 import { shared } from './app.js';
 import { imageUrl } from '../db.js';
-import { $, $$, seg, confirmBox } from './ui.js';
+import { $, $$, seg, toastAction } from './ui.js';
 import { openCamera, cameraSupported } from './camera.js';
 import { namingMode, setNamingMode } from './photos.js';
 import { prefs, setPref } from './prefs.js';
@@ -192,7 +192,12 @@ function listHtml() {
     const when = new Date(list[0].addedAt || list[0].seq / 1000);
     const head = `${list.length} photo${list.length === 1 ? '' : 's'} picked ${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     const last = lastDone(list);
-    return `<div class="q-batch"><div class="q-head"><b>${esc(head)}</b>${last ? ` <span>${esc(last)}</span>` : ''}</div>
+    const failed = list.filter((j) => j.state === 'error');
+    const allGone = failed.length && failed.every((j) => queue.isGone(j));
+    const clearBtn = failed.length
+      ? `<button type="button" class="btn ghost small q-clear" data-clear-batch="${esc(String(list[0].batch))}">Clear all ${failed.length} ${allGone ? 'missing' : 'failed'}</button>`
+      : '';
+    return `<div class="q-batch"><div class="q-head"><b>${esc(head)}</b>${last ? ` <span>${esc(last)}</span>` : ''}${clearBtn}</div>
       ${shown.length ? `<ul class="queue">${shown.map((j, k) => rowHtml(j, k + 1)).join('')}</ul>` : ''}
       ${list.length > shown.length ? `<p class="st">and ${list.length - shown.length} more…</p>` : ''}</div>`;
   });
@@ -203,8 +208,8 @@ function listHtml() {
       <img class="mascot" src="../assets/img/mascots/auty.webp" alt="" width="76" height="100" loading="lazy" decoding="async">
     </section>
     ${notice ? `<p class="${notice.bad ? 'st bad' : 'st ok'}" role="status">${esc(notice.text)}</p>` : ''}
-    ${c.gone ? `<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn small" data-find="1">Find the ${c.gone} missing photo${c.gone === 1 ? '' : 's'}</button></div>` : ''}
-    ${c.retryable > 0 ? `<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn soft small" data-retry="">Try all ${c.retryable} failed again</button></div>` : ''}
+    ${c.gone ? `<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn small" data-find="1">Find the ${c.gone} missing photo${c.gone === 1 ? '' : 's'}</button> <button type="button" class="btn ghost small" data-clear="gone">Clear all ${c.gone} missing</button></div>` : ''}
+    ${c.retryable > 0 ? `<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn soft small" data-retry="">Try all ${c.retryable} failed again</button> <button type="button" class="btn ghost small" data-clear="failed">Clear all ${c.retryable} failed</button></div>` : ''}
     ${parts.join('')}
     ${c.done ? '<div class="row-actions" style="justify-content:flex-start"><button type="button" class="btn ghost small" id="clearDone">Clear finished from this list</button></div>' : ''}`;
 }
@@ -223,11 +228,26 @@ function wireList() {
   $$('[data-find]', root).forEach((b) => b.onclick = () => { $('#findFiles', root)?.click(); queue.retry(null); });
   $$('[data-anyway]', root).forEach((b) => b.onclick = () => queue.allowDup(b.dataset.anyway));
   $$('[data-skip]', root).forEach((b) => b.onclick = () => queue.remove(b.dataset.skip));
-  $$('[data-remove]', root).forEach((b) => b.onclick = async () => {
-    if (await confirmBox("Take this photo off the list? It stays in your phone's gallery.", { ok: 'Remove' })) queue.remove(b.dataset.remove);
+  // One tap, no second question: the photo stays in the gallery and nothing
+  // in the shop is deleted, and Undo brings the row back for a few seconds.
+  $$('[data-remove]', root).forEach((b) => b.onclick = () => clearRows([b.dataset.remove]));
+  $$('[data-clear]', root).forEach((b) => b.onclick = () => {
+    const want = b.dataset.clear === 'gone' ? (j) => queue.isGone(j) : (j) => j.state === 'error' && !queue.isGone(j);
+    clearRows(queue.list().filter(want).map((j) => j.id));
+  });
+  $$('[data-clear-batch]', root).forEach((b) => b.onclick = () => {
+    clearRows(queue.list().filter((j) => String(j.batch) === b.dataset.clearBatch && j.state === 'error').map((j) => j.id));
   });
   const clear = $('#clearDone', root);
   if (clear) clear.onclick = () => queue.clearDone();
+}
+
+async function clearRows(ids) {
+  if (!ids.length) return;
+  const taken = await queue.forget(ids);
+  if (!taken.length) return;
+  const n = taken.length;
+  toastAction(n === 1 ? 'Taken off the list' : `${n} photos taken off the list`, 'Undo', () => queue.undo(taken));
 }
 
 function wire() {

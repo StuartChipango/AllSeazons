@@ -378,6 +378,38 @@ export async function remove(id) {
   changed();
 }
 
+// Take photos off this phone's list only. Nothing in the shop is touched:
+// no toy, Review row or stored photo is deleted. Returns what was taken off,
+// so undo() can put it back for a few seconds.
+export async function forget(ids) {
+  await load();
+  const want = new Set(ids);
+  const taken = [];
+  for (const j of jobs.filter((x) => want.has(x.id) && x.state !== 'working')) {
+    const rec = await getRec(j.id).catch(() => null);
+    taken.push({ rec: rec || { ...j }, file: inMemory.get(j.id) || null });
+    inMemory.delete(j.id);
+    await del(j.id).catch(() => {});
+  }
+  const gone = new Set(taken.map((t) => t.rec.id));
+  jobs = jobs.filter((x) => !gone.has(x.id));
+  changed();
+  return taken;
+}
+
+export async function undo(taken) {
+  if (!taken?.length) return;
+  await load();
+  for (const { rec, file } of taken) {
+    if (jobs.some((x) => x.id === rec.id)) continue;
+    await put(rec).catch(() => {});
+    if (file) inMemory.set(rec.id, file);
+    jobs.push(light(rec));
+  }
+  changed();
+  pump();
+}
+
 export async function clearDone() {
   for (const j of jobs.filter((x) => x.state === 'done')) await del(j.id);
   jobs = jobs.filter((x) => x.state !== 'done');

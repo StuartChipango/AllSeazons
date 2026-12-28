@@ -12,6 +12,18 @@ export function toast(text, bad = false) {
   setTimeout(() => el.remove(), bad ? 6000 : 3000);
 }
 
+// A message with one button, such as Undo. Tapping it runs fn once.
+export function toastAction(text, label, fn, ms = 8000) {
+  document.querySelectorAll('.toast.has-action').forEach((t) => t.remove());
+  const el = document.createElement('div');
+  el.className = 'toast has-action';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `<span>${esc(text)}</span> <button type="button" class="toast-btn">${esc(label)}</button>`;
+  const timer = setTimeout(() => el.remove(), ms);
+  el.querySelector('button').onclick = () => { clearTimeout(timer); el.remove(); fn(); };
+  document.body.append(el);
+}
+
 // A side panel for editing one thing. Returns the panel's content element.
 export function openPanel(html, { wide = false } = {}) {
   closePanel();

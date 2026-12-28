@@ -95,6 +95,8 @@ input:focus, select:focus, textarea:focus, .btn:focus-visible, .chip:focus-visib
   bottom: calc(96px + env(safe-area-inset-bottom));
 }
 .toast.bad { background: var(--bad); }
+.toast.has-action { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+.toast-btn { background: #fff; color: var(--ink); border: 0; border-radius: 12px; padding: 8px 16px; font: inherit; font-weight: 800; min-height: 40px; cursor: pointer; }
 
 .notice {
   background: #fef0c7; border: 2px solid var(--ink); border-radius: 16px;
