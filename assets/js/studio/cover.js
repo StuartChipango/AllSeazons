@@ -83,6 +83,8 @@ export function coverPage({ title, line, count, theme, site = 'allseazons.shop',
 const GOLD = '#f6b400';
 // A little 3D lean per spot (skew across, skew down), so the tiles look
 // turned in the air rather than lying flat.
+// Which way each small tile drifted in from (the big one is still).
+const TRAIL = [null, [-1, 0.5], [0.8, -0.7], [0.9, 0.4]];
 const LEAN = [[-0.05, 0.03], [0.06, -0.025], [-0.04, 0.05], [0.05, 0.035]];
 
 function rrect(ctx, x, y, w, h, r) {
@@ -102,31 +104,42 @@ const unit = (ctx) => Math.hypot(ctx.getTransform().a, ctx.getTransform().b) || 
 // One photo as a thick glazed tile floating above the stage: a soft shadow
 // far below it (height), a slab edge (thickness), the photo set in a white
 // glaze, a gloss sweep and a light rim on top.
-function glazedTile(ctx, img, { x, y, size, tilt, lean, flare }) {
+function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail }) {
   const h = size / 2;
   const r = size * 0.13;
-  const depth = size * 0.05;
+  const depth = size * 0.07;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(tilt);
   ctx.transform(1, lean[1], lean[0], 1, 0, 0);
   const k = unit(ctx);
-  // Floating shadow, well below the tile.
+  // Air trail: two faint ghosts behind the small tiles, as if they are
+  // still drifting into place.
+  if (trail) {
+    for (const [t, a] of [[0.16, 0.10], [0.08, 0.16]]) {
+      ctx.fillStyle = `rgba(255,255,255,${a})`;
+      rrect(ctx, -h - size * t * trail[0], -h - size * t * trail[1], size, size, r);
+      ctx.fill();
+    }
+  }
+  // Floating shadow, well below the tile. Drawn from a copy far off the
+  // page, so only its soft shadow lands here.
   ctx.save();
-  ctx.shadowColor = 'rgba(35,31,32,.34)';
-  ctx.shadowBlur = size * 0.12 * k;
-  ctx.shadowOffsetY = size * 0.14 * k;
-  ctx.fillStyle = 'rgba(35,31,32,.01)';
-  rrect(ctx, -h * 0.86, -h * 0.86, size * 0.86, size * 0.86, r);
+  const far = 6000;
+  ctx.shadowColor = 'rgba(35,31,32,.30)';
+  ctx.shadowBlur = size * 0.11 * k;
+  ctx.shadowOffsetX = far * k;
+  ctx.shadowOffsetY = size * 0.15 * k;
+  ctx.fillStyle = '#000000';
+  rrect(ctx, -h * 0.84 - far, -h * 0.8, size * 0.84, size * 0.84, r);
   ctx.fill();
   ctx.restore();
-  // Slab edge: the tile's thickness, shaded darker at the bottom.
+  // Slab edge: the tile's thickness, shaded darker towards the bottom.
   const side = ctx.createLinearGradient(0, h - depth, 0, h + depth);
-  side.addColorStop(0, '#e4dce1');
-  side.addColorStop(1, '#a99ea5');
+  side.addColorStop(0, '#ebe4e8');
+  side.addColorStop(1, '#9d929a');
   ctx.fillStyle = side;
-  rrect(ctx, -h + depth * 0.25, -h + depth, size, size, r);
-  ctx.fill();
+  for (let i = depth; i > 0; i -= depth / 6) { rrect(ctx, -h + i * 0.35, -h + i, size, size, r); ctx.fill(); }
   // Face.
   ctx.fillStyle = '#ffffff';
   rrect(ctx, -h, -h, size, size, r);
@@ -181,7 +194,7 @@ function glazedTile(ctx, img, { x, y, size, tilt, lean, flare }) {
   ctx.lineWidth = size * 0.012;
   rrect(ctx, -h + size * 0.006, -h + size * 0.006, size - size * 0.012, size - size * 0.012, r);
   ctx.stroke();
-  if (flare) lensFlare(ctx, h * 0.66, -h * 0.74, size);
+  if (flare) lensFlare(ctx, h * 0.66, -h * 0.74, size * flare);
   ctx.restore();
 }
 
@@ -256,7 +269,7 @@ export function drawTiles(ctx, { cards = [], from }) {
   const spots = SPOTS[list.length] || [];
   const order = spots.map((p, i) => ({ p, c: list[i], i })).reverse();
   for (const { p: [x, y, size, tilt, tx, ty], c, i } of order) {
-    glazedTile(ctx, c.img, { x, y, size, tilt, lean: LEAN[i], flare: i === 0 });
+    glazedTile(ctx, c.img, { x, y, size, tilt, lean: LEAN[i], flare: i === 0 ? 1 : i === 2 ? 0.7 : 0, trail: TRAIL[i] });
     if (c.price) blobTag(ctx, { x: x + size * tx * 0.95, y: y + size * ty * 0.9, k: size > 300 ? 0.66 : 0.52, tilt: tilt * 0.6 - 0.07, words: c.price });
   }
   if (from) blobTag(ctx, { x: 196, y: 650, k: 1.5, tilt: -0.1, top: 'from', words: from });
