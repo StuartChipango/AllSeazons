@@ -9,8 +9,9 @@
 .bk-remind.urgent { background: var(--orange); color: #fff; }
 .bk-remind span { font-weight: 700; font-size: 14px; white-space: nowrap; }
 
-.bk-add { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 16px; }
-.bk-add .btn { width: 100%; }
+.bk-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+/* Long labels wrap inside the button on a phone instead of pushing it off the screen. */
+.bk-add .btn { width: 100%; white-space: normal; text-align: center; line-height: 1.2; padding: 6px 10px; }
 @media (min-width: 821px) { .bk-add { display: flex; flex-wrap: wrap; } .bk-add .btn { width: auto; } }
 
 .bk-kpis .kpi.good .n { color: var(--ok); }
