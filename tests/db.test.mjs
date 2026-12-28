@@ -119,43 +119,54 @@ test('an unavailable toy error names it and lists its id for the cart', async ()
   assert.equal((await toy(b.id)).status, 'available', 'the failed order must not hold other toys');
 });
 
-test('out-of-town orders show a suggested courier fee; staff set the real one', async () => {
+test('out of town: Platinum only, K40 packing on the total, staff set the Platinum estimate', async () => {
   const kitwe = (await db.query(`select id from towns where name='Kitwe'`)).rows[0].id;
   const toys = [];
   for (let i = 0; i < 5; i++) toys.push(await addToy({ name: 'Bulk ' + i, price: 50 }));
-  const c = { name: 'Mwila', phone: '0966000111', location: 'out_of_town', town_id: kitwe, address: 'Mazhandu Kitwe branch' };
+  const c = { name: 'Mwila', phone: '0966000111', location: 'out_of_town', town_id: kitwe, address: 'Kitwe office' };
   const one = await place([{ toy_id: toys[0].id }], c);
-  // Nobody knows the parcel size yet: the fee waits for staff.
+  // The Platinum fee waits for staff; the packing fee is on the total now.
   assert.equal(one.parcel_size, null);
   assert.equal(one.delivery_fee, null);
-  // Suggestion: the town's lowest courier fee (K60) plus K40 packaging.
-  assert.equal(one.delivery_estimate, 100);
-  assert.equal(one.total, 50, 'total is toys only until the fee is set');
+  assert.equal(one.packing_fee, 40);
+  // Guide only: the town's lowest Platinum list price, no packing in it.
+  assert.equal(one.delivery_estimate, 60);
+  assert.equal(one.total, 90, 'toys + K40 packing until the Platinum fee is set');
   assert.equal(one.delivery_method, 'courier');
   assert.equal(one.town, 'Kitwe');
-  assert.equal(one.courier, 'Mazhandu');
+  assert.equal(one.courier, 'Platinum', 'out of town is always Platinum');
   const four = await place(toys.slice(1, 5).map((t) => ({ toy_id: t.id })), { ...c, phone: '0966000222' });
-  assert.equal(four.delivery_estimate, 100, 'never the biggest fee just because there are more toys');
+  assert.equal(four.delivery_estimate, 60, 'never the biggest fee just because there are more toys');
   const ndola = (await db.query(`select id from towns where name='Ndola'`)).rows[0].id;
   const t = await addToy();
   const unpriced = await place([{ toy_id: t.id }], { ...c, town_id: ndola, phone: '0966000333' });
   assert.equal(unpriced.delivery_fee, null);
-  assert.equal(unpriced.delivery_estimate, null, 'a town without fees is confirmed on WhatsApp');
-  assert.equal(unpriced.total, 50);
+  assert.equal(unpriced.delivery_estimate, null, 'a town without list prices: estimate on WhatsApp');
+  assert.equal(unpriced.total, 90);
+  // Pickup and Yango orders have no packing fee.
+  const p = await place([{ toy_id: (await addToy()).id }]);
+  assert.equal(p.packing_fee, null);
+  assert.equal(p.delivery_fee, 0);
 
-  // Staff pick the parcel size and fee when they confirm.
+  // Staff set Platinum's fee once packed; delivery money = packing + Platinum.
   const o = await order(four.code);
-  await assert.rejects(anon(() => db.query('select set_delivery_fee($1, 190, $2)', [o.id, 'large'])));
-  await assert.rejects(staff(() => db.query('select set_delivery_fee($1, -5)', [o.id])), /delivery fee/);
-  await assert.rejects(staff(() => db.query('select set_delivery_fee($1, 100, $2)', [o.id, 'huge'])), /small, medium or large/);
-  const set = (await staff(() => db.query('select (set_delivery_fee($1, 130, $2)).*', [o.id, 'medium']))).rows[0];
+  await assert.rejects(anon(() => db.query('select set_platinum_fee($1, 150, $2)', [o.id, 'large'])));
+  await assert.rejects(staff(() => db.query('select set_platinum_fee($1, -5)', [o.id])), /Platinum fee/);
+  await assert.rejects(staff(() => db.query('select set_platinum_fee($1, 100, $2)', [o.id, 'huge'])), /small, medium or large/);
+  const pk = await order(p.code);
+  await assert.rejects(staff(() => db.query('select set_platinum_fee($1, 100)', [pk.id])), /Only out-of-town/);
+  const set = (await staff(() => db.query('select (set_platinum_fee($1, 90, $2)).*', [o.id, 'medium']))).rows[0];
   assert.equal(set.delivery_fee, 130);
+  assert.equal(set.packing_fee, 40);
   assert.equal(set.parcel_size, 'medium');
   assert.equal(set.subtotal, 200);
-  assert.equal(set.total, 330, 'customer pays toys + delivery');
+  assert.equal(set.total, 330, 'customer pays toys + packing + Platinum, all upfront');
   // Changing it again is fine (e.g. it packed bigger than expected).
-  const again = (await staff(() => db.query('select (set_delivery_fee($1, 190, $2)).*', [o.id, 'large']))).rows[0];
+  const again = (await staff(() => db.query('select (set_platinum_fee($1, 150, $2)).*', [o.id, 'large']))).rows[0];
   assert.equal(again.total, 390);
+  // The old combined-fee setter still works for older orders.
+  const old = (await staff(() => db.query('select (set_delivery_fee($1, 190, $2)).*', [o.id, 'large']))).rows[0];
+  assert.equal(old.total, 390);
 });
 
 test('checkout validates the customer details', async () => {
@@ -812,4 +823,21 @@ test('holds count only open shop time, and a new order uses it', async () => {
   const back = await order(r.code);
   const want2 = (await db.query(`select hold_end(now()) as e`)).rows[0].e;
   assert.ok(Math.abs(back.hold_until - want2) < 5000);
+});
+
+test('the Platinum paste file runs on the live checkout (with discount codes), twice', async () => {
+  await db.query(readFileSync(new URL('../supabase/discount-codes.sql', import.meta.url), 'utf8'));
+  await db.query(readFileSync(new URL('../supabase/platinum-courier.sql', import.meta.url), 'utf8'));
+  await db.query(readFileSync(new URL('../supabase/platinum-courier.sql', import.meta.url), 'utf8'));
+  const kitwe = (await db.query(`select id from towns where name='Kitwe'`)).rows[0].id;
+  const t = await addToy({ price: 100 });
+  const o = await place([{ toy_id: t.id }], { name: 'Mwila', phone: freshPhone(), location: 'out_of_town', town_id: kitwe });
+  assert.equal(o.courier, 'Platinum');
+  assert.equal(o.packing_fee, 40);
+  assert.equal(o.delivery_fee, null);
+  assert.equal(o.total, 140);
+  const id = (await order(o.code)).id;
+  const set = (await staff(() => db.query('select (set_platinum_fee($1, 150)).*', [id]))).rows[0];
+  assert.equal(set.total, 290);
+  assert.equal(set.delivery_fee, 190);
 });

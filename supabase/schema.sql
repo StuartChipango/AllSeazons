@@ -351,6 +351,9 @@ alter table public.orders add column if not exists sold_by text;
 -- A discount the till gave on the whole sale (kwacha). subtotal and total
 -- are what the customer paid after it, so the Books count the real money.
 alter table public.orders add column if not exists discount int not null default 0 check (discount >= 0);
+-- Out of town (Platinum): our packing and drop-off fee taken at checkout.
+-- delivery_fee = packing_fee + Platinum's fee once staff set it.
+alter table public.orders add column if not exists packing_fee int check (packing_fee is null or packing_fee >= 0);
 create index if not exists orders_status_idx on public.orders (status);
 create index if not exists orders_shop_day_idx on public.orders (channel, paid_at);
 create index if not exists orders_phone_idx on public.orders (phone);
@@ -597,6 +600,7 @@ declare
   v_count int;
   v_subtotal int;
   v_estimate int;
+  v_packing int;
 begin
   perform public.release_expired_holds();
   select * into s from public.settings where id = 1;
@@ -643,7 +647,7 @@ begin
                              address, note, hold_until)
   values (v_name, nullif(v_phone, ''), v_location,
           case when v_location = 'lusaka' then 'Lusaka' else v_town.name end,
-          v_town.courier, v_method, v_address, v_note,
+          case when v_location = 'out_of_town' then 'Platinum' end, v_method, v_address, v_note,
           public.hold_end(now(), s.hold_minutes))
   returning * into v_order;
 
@@ -666,19 +670,23 @@ begin
 
   select coalesce(sum(qty), 0), coalesce(sum(price * qty), 0) into v_count, v_subtotal
   from public.order_items where order_id = v_order.id;
-  -- Courier fees depend on the parcel size, which nobody knows until the
-  -- toys are packed. The customer sees a suggestion (the town's lowest
-  -- fee plus packaging); staff set the real fee when they confirm.
+  -- Out of town (Dec 2026): always Platinum Courier. The parent pays it all
+  -- to us upfront: the toys, our flat packing and drop-off fee (settings.
+  -- packaging_fee, on its own line) and Platinum's fee, which staff
+  -- estimate once the toys are packed (set_platinum_fee). We then pay
+  -- Platinum ourselves. delivery_estimate is the town's lowest fee on
+  -- Platinum's list, shown as a guide only.
   if v_method = 'courier' then
     select min(f) into v_estimate
     from (values (v_town.fee_small), (v_town.fee_medium), (v_town.fee_large)) x(f);
-    v_estimate := v_estimate + s.packaging_fee;
+    v_packing := coalesce(s.packaging_fee, 0);
   end if;
 
   update public.orders
   set item_count = v_count, subtotal = v_subtotal, parcel_size = null,
       delivery_fee = case when v_method = 'courier' then null else 0 end,
-      delivery_estimate = v_estimate, total = v_subtotal
+      delivery_estimate = v_estimate, packing_fee = v_packing,
+      total = v_subtotal + coalesce(v_packing, 0)
   where id = v_order.id
   returning * into v_order;
 
@@ -697,6 +705,7 @@ begin
     'item_count', v_order.item_count,
     'subtotal', v_order.subtotal,
     'delivery_fee', v_order.delivery_fee,
+    'packing_fee', v_order.packing_fee,
     'delivery_estimate', v_order.delivery_estimate,
     'total', v_order.total,
     'hold_until', v_order.hold_until,
@@ -875,6 +884,40 @@ begin
   where id = o.id returning * into o;
   perform public._log('delivery_fee', o.code || ' delivery fee K' || p_fee
     || coalesce(' (' || p_size || ' parcel)', ''), null, o.id);
+  return o;
+end;
+$$;
+
+-- Staff set Platinum's fee (their estimate, from the parcel size and the
+-- kind of toys). The order's delivery money becomes packing + Platinum.
+create or replace function public.set_platinum_fee(p_order uuid, p_fee int, p_size text default null)
+returns public.orders
+language plpgsql security definer set search_path = public as $$
+declare o public.orders;
+begin
+  perform public._require_role('orders');
+  if p_fee is null or p_fee < 0 or p_fee > 100000 then
+    raise exception 'Type the Platinum fee in kwacha.' using errcode = 'P0001';
+  end if;
+  if p_size is not null and p_size not in ('small', 'medium', 'large') then
+    raise exception 'Pick small, medium or large.' using errcode = 'P0001';
+  end if;
+  select * into o from public.orders where id = p_order for update;
+  if not found then
+    raise exception 'Order not found.' using errcode = 'P0001';
+  end if;
+  if o.delivery_method is distinct from 'courier' then
+    raise exception 'Only out-of-town orders have a Platinum fee.' using errcode = 'P0001';
+  end if;
+  if o.status in ('cancelled', 'expired') then
+    raise exception 'This order is closed. Reopen it first.' using errcode = 'P0001';
+  end if;
+  update public.orders
+  set delivery_fee = coalesce(packing_fee, 0) + p_fee, parcel_size = coalesce(p_size, parcel_size),
+      total = subtotal + coalesce(packing_fee, 0) + p_fee
+  where id = o.id returning * into o;
+  perform public._log('delivery_fee', o.code || ' Platinum fee K' || p_fee
+    || coalesce(' (' || p_size || ' parcel)', '') || ' + packing K' || coalesce(o.packing_fee, 0), null, o.id);
   return o;
 end;
 $$;
@@ -1607,6 +1650,8 @@ grant execute on function public.toy_sold_out(uuid) to authenticated;
 grant execute on function public.toy_relist(uuid, int, int) to authenticated;
 revoke execute on function public.set_delivery_fee(uuid, int, text) from public, anon;
 grant execute on function public.set_delivery_fee(uuid, int, text) to authenticated;
+revoke execute on function public.set_platinum_fee(uuid, int, text) from public, anon;
+grant execute on function public.set_platinum_fee(uuid, int, text) to authenticated;
 grant execute on function public.place_order(jsonb, jsonb) to anon, authenticated;
 grant execute on function public.get_order_public(text, text) to anon, authenticated;
 grant execute on function public.release_expired_holds() to anon, authenticated;

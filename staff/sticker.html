@@ -59,7 +59,7 @@
       out.innerHTML = orders.map((o) => {
         const dest = o.delivery_method === 'courier' ? o.town : o.delivery_method === 'pickup' ? 'Pickup' : 'Lusaka';
         const how = o.delivery_method === 'courier'
-          ? `Courier${o.courier ? ': ' + o.courier : ''} · ${o.parcel_size || ''} parcel`
+          ? `Courier${o.courier ? ': ' + o.courier : ''}${o.parcel_size ? ` · ${o.parcel_size} parcel` : ''}`
           : METHOD_LABEL[o.delivery_method] || '';
         return `
           <section class="label">

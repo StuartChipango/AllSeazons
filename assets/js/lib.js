@@ -78,7 +78,7 @@ export const momoLabel = (wallet) => `${PAYMENTS[wallet]?.label || 'Mobile money
 // "How to pay" lines for a WhatsApp invoice: every way to pay with what to
 // send, the mobile money withdrawal charge written out on its own.
 export function payLines(total, settings, { cash = false, pending = false } = {}) {
-  const extra = pending ? ' + courier fee' : '';
+  const extra = pending ? ' + Platinum fee' : '';
   return Object.entries(PAYMENTS).filter(([k]) => cash || k !== 'cash').flatMap(([k, p]) => {
     if (isMomo(k)) {
       const fee = momoFee(total, k, settings);
@@ -255,6 +255,41 @@ export function courierEstimate(town, packaging = 0) {
   return fees.length ? Math.min(...fees) + Number(packaging || 0) : null;
 }
 
+// Out of town (Dec 2026): always Platinum Courier. The parent pays it all
+// to us upfront: the toys, our flat packing and drop-off fee (order.
+// packing_fee, K40 in Settings) and Platinum's fee, which staff estimate
+// once the toys are packed. We then pay Platinum ourselves.
+// order.delivery_fee is packing + Platinum, null until staff set it.
+export const PACKING_LABEL = 'Packing and drop-off at Platinum';
+export const PLATINUM_LABEL = 'Platinum fee (estimate)';
+// Platinum's list price to a town (its smallest parcel): a guide only.
+export const platinumGuide = (town) => courierEstimate(town, 0);
+// The two delivery lines of a courier order. null for other orders and
+// for older courier orders, which had one combined fee.
+export function courierParts(order) {
+  if (order?.delivery_method !== 'courier' || order.packing_fee === null || order.packing_fee === undefined) return null;
+  const packing = Number(order.packing_fee) || 0;
+  const pending = order.delivery_fee === null || order.delivery_fee === undefined;
+  return { packing, platinum: pending ? null : Math.max(0, Number(order.delivery_fee) - packing), pending };
+}
+
+// The message staff send once the Platinum fee is set: the full total, so
+// the parent pays everything before the parcel goes to Platinum.
+export function platinumInvoice(order, settings) {
+  const parts = courierParts(order);
+  if (!parts || parts.pending) return '';
+  const discount = Number(order.discount) || 0;
+  return [
+    `Hi ${order.customer_name}! Your toys for order ${order.code} are packed and ready to go to ${order.town} with Platinum Courier.`, '',
+    `*Toys:* ${kwacha(order.subtotal)}${discount ? ` (after ${kwacha(discount)} off)` : ''}`,
+    `*${PACKING_LABEL}:* ${kwacha(parts.packing)}`,
+    `*${PLATINUM_LABEL}:* ${kwacha(parts.platinum)}`,
+    `*Total to pay:* ${kwacha(order.total)}`, '',
+    'You can pay with:', ...payLines(order.total, settings), '',
+    `Reference: ${order.code}. Once the full payment is in, we take your parcel to Platinum and you collect it at the Platinum office in ${order.town}.`,
+  ].join('\n');
+}
+
 // Zambian numbers: 0977 123 456 -> 260977123456 (the form wa.me needs).
 export function waNumber(phone) {
   let d = String(phone ?? '').replace(/\D/g, '');
@@ -285,6 +320,7 @@ export function deliveryLine(order) {
   if (order.delivery_method === 'pickup') return 'Pickup in Lusaka (free)';
   if (order.delivery_method === 'yango') return 'Yango delivery in Lusaka (fee paid to the driver)';
   if (order.delivery_method === 'walk_in') return 'Bought in the shop';
+  if (courierParts(order)) return `Platinum Courier to ${order.town}`;
   const where = `Courier to ${order.town}${order.courier ? ' via ' + order.courier : ''}`;
   if (order.delivery_fee === null || order.delivery_fee === undefined) {
     const est = order.delivery_estimate;
@@ -412,11 +448,18 @@ export function orderMessage(order, picturesUrl) {
   }
   lines.push(`*Delivery:* ${deliveryLine(order)}`);
   const pending = order.delivery_method === 'courier' && (order.delivery_fee === null || order.delivery_fee === undefined);
+  const parts = courierParts(order);
+  if (parts) {
+    lines.push(`*${PACKING_LABEL}:* ${kwacha(parts.packing)}`);
+    lines.push(`*${PLATINUM_LABEL}:* ${parts.pending
+      ? `please send it once my toys are packed${order.delivery_estimate ? ` (Platinum's list says about ${kwacha(order.delivery_estimate)})` : ''}`
+      : kwacha(parts.platinum)}`);
+  }
   // Mobile money: the withdrawal charge on its own line, worked out by the
   // shop at checkout (order.momo_fee). Cash and bank have none.
   const charge = isMomo(order.payment) ? Number(order.momo_fee) || 0 : 0;
-  if (charge > 0) lines.push(`*${momoLabel(order.payment)}:* ${kwachaExact(charge)}${pending ? ' (we update it with the courier fee)' : ''}`);
-  lines.push(`*TOTAL TO PAY:* ${kwachaExact(Number(order.total) + charge)}${pending ? ' + courier fee' : ''}`);
+  if (charge > 0) lines.push(`*${momoLabel(order.payment)}:* ${kwachaExact(charge)}${pending ? ' (we update it with the Platinum fee)' : ''}`);
+  lines.push(`*TOTAL TO PAY:* ${kwachaExact(Number(order.total) + charge)}${pending ? ' + Platinum fee' : ''}`);
   lines.push('');
   lines.push(`*Name:* ${order.customer_name}`);
   if (order.phone) lines.push(`*Phone:* ${order.phone}`);

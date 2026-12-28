@@ -1,8 +1,9 @@
 import { supabase, imageUrl, friendlyError, configured } from './db.js';
 import {
-  esc, kwacha, effectivePrice, isSpecial, isNewStock, toyPromo, promoFace, courierEstimate, waLink, orderMessage,
+  esc, kwacha, effectivePrice, isSpecial, isNewStock, toyPromo, promoFace, waLink, orderMessage,
   CONDITIONS, AGES, PAYMENTS, holdLabel, holdEnd, isShopOpen, nextOpenLabel, phoneSpaced, storagePolicy, waitsAtShop, upsellPicks, shopLink, readShopLink,
   similarToys, yangoRange, hoursLabel, SHOP, codeDiscount, isMomo, momoFee, momoLabel, kwachaExact,
+  platinumGuide, PACKING_LABEL, PLATINUM_LABEL,
 } from './lib.js';
 import { track } from './track.js';
 import { scoreToy, searchToys, wireSearchBox } from './search.js';
@@ -759,7 +760,7 @@ function cartLines() {
   return state.cart.map((c) => ({ ...c, toy: state.toys.find((t) => t.id === c.id) }));
 }
 
-// Packaging and a rider to the courier office, added to every courier fee.
+// Out of town: our flat fee for packing and taking the parcel to Platinum.
 const packagingFee = () => Number(state.settings?.packaging_fee ?? 0);
 
 function cartTotals(lines) {
@@ -767,21 +768,24 @@ function cartTotals(lines) {
   const count = ok.reduce((s, l) => s + l.qty, 0);
   const subtotal = ok.reduce((s, l) => s + effectivePrice(l.toy) * l.qty, 0);
   const c = state.customer;
-  // Out of town: only a suggestion. The courier charges by parcel size,
-  // so we confirm the real fee on WhatsApp once the toys are packed.
-  // The total is the toys; delivery is added when it is known.
+  // Out of town (Platinum only): our packing and drop-off fee is on its own
+  // line in the total. Platinum's fee depends on the parcel, so staff send
+  // an estimate on WhatsApp once the toys are packed; the parent pays it
+  // to us with the rest. `estimate` is Platinum's list price, a guide.
   let estimate = null;
+  let packing = 0;
   if (c.location === 'out_of_town') {
     const town = state.towns.find((t) => String(t.id) === String(c.town_id));
-    estimate = courierEstimate(town, packagingFee());
+    estimate = platinumGuide(town);
+    packing = packagingFee();
   }
   const discount = codeDiscount(ok, state.code);
-  const total = subtotal - discount;
+  const total = subtotal - discount + packing;
   // Paying by MTN or Airtel Money: the network's withdrawal charge, on its
   // own line. On courier orders it is on the toys for now; staff see it
   // again once the courier fee is set.
   const charge = momoFee(total, c.payment, state.settings);
-  return { ok, count, subtotal, estimate, discount, total, charge, toPay: total + charge };
+  return { ok, count, subtotal, estimate, packing, discount, total, charge, toPay: total + charge };
 }
 
 function openCart() {
@@ -799,7 +803,7 @@ function upsellHtml() {
   const picks = upsellPicks(state.toys, state.cart.map((c) => c.id), 8);
   if (!picks.length) return '';
   return `<section class="upsell" aria-label="Add one more toy">
-    <h3>Add one more? <small>Same delivery, no extra fee</small></h3>
+    <h3>Add one more? <small>${state.customer.location === 'out_of_town' ? 'Same parcel, no extra packing fee' : 'Same delivery, no extra fee'}</small></h3>
     <div class="slider"><div class="up-row" id="upRow">${picks.map((t) => `
       <div class="up-card for-${esc(t.audience || 'neutral')}">
         <button type="button" class="up-pic" data-open="${t.id}" aria-label="See ${esc(t.name)}"><img src="${esc(thumbUrl(t))}" alt="" loading="lazy" width="96" height="96"></button>
@@ -834,7 +838,7 @@ function renderCart() {
         <section class="pay-box" aria-labelledby="payTitle">
           <h3 id="payTitle">How to pay</h3>
           <p class="pay-when">Pay once we confirm your toys on WhatsApp.</p>
-          <div class="pay-total"><span>Order total</span><strong>${kwacha(o.order.total)}${courierLater ? ' + courier fee' : ''}</strong></div>
+          <div class="pay-total"><span>Order total</span><strong>${kwacha(o.order.total)}${courierLater ? ' + Platinum fee' : ''}</strong></div>
           <ul class="pay-list">${wallets.map((k) => {
             const fee = momoFee(o.order.total, k, state.settings);
             return `
@@ -842,14 +846,14 @@ function renderCart() {
               <span class="pay-name">${esc(PAYMENTS[k].label)}</span>
               <span class="pay-num">${esc(phoneSpaced(PAYMENTS[k].number))}</span>
               <button type="button" class="btn small copy" data-copy="${esc(PAYMENTS[k].number)}" aria-label="Copy the ${esc(PAYMENTS[k].label)} number">Copy</button>
-              ${fee ? `<span class="pay-send">Send <b>${kwachaExact(o.order.total + fee)}</b>${courierLater ? ' + courier fee' : ''}. That includes the ${kwachaExact(fee)} ${esc(PAYMENTS[k].label)} withdrawal charge.</span>` : ''}
+              ${fee ? `<span class="pay-send">Send <b>${kwachaExact(o.order.total + fee)}</b>${courierLater ? ' + Platinum fee' : ''}. That includes the ${kwachaExact(fee)} ${esc(PAYMENTS[k].label)} withdrawal charge.</span>` : ''}
             </li>`;
           }).join('')}
           </ul>
           <p class="pay-ref">Name: <b>${esc(PAYMENTS.mtn.name)}</b>. Reference: <b>${esc(o.order.code)}</b>.</p>
           ${chosen === 'bank' ? `<p class="pay-ref">Bank: ${esc(PAYMENTS.bank.how)}</p>` : ''}
           ${chosen === 'cash' ? '<p class="pay-ref">Paying cash? Pay when you collect.</p>' : ''}
-          ${courierLater ? '<p class="pay-ref">We tell you the courier fee on WhatsApp once your toys are packed.</p>' : ''}
+          ${courierLater ? `<p class="pay-ref">Your total includes ${kwacha(o.order.packing_fee || 0)} ${PACKING_LABEL.toLowerCase()}. We send you the Platinum fee on WhatsApp once your toys are packed. Please pay it all to us, then we send your parcel.</p>` : ''}
           <p class="pay-rule">Your toys leave the shop once the full payment is in.</p>
         </section>
         ${waitsAtShop(o.order.delivery_method) ? `<p class="pay-ref">${esc(storagePolicy(true))}</p>` : ''}
@@ -902,7 +906,7 @@ function renderCart() {
         <div class="seg three">
           <button type="button" class="opt" data-set="how" data-value="pickup" aria-pressed="${how === 'pickup'}">Pickup<small>Free</small></button>
           <button type="button" class="opt" data-set="how" data-value="yango" aria-pressed="${how === 'yango'}">Lusaka delivery<small>${yango ? `Yango, about ${esc(yango)}` : 'Yango'}</small></button>
-          <button type="button" class="opt" data-set="how" data-value="courier" aria-pressed="${how === 'courier'}">Out of town<small>Courier</small></button>
+          <button type="button" class="opt" data-set="how" data-value="courier" aria-pressed="${how === 'courier'}">Out of town<small>Platinum Courier</small></button>
         </div>
       </div>
       ${how === 'pickup' ? shopCardHtml(s) : ''}
@@ -915,7 +919,7 @@ function renderCart() {
           </select>
           <small>Not listed? Message us on WhatsApp.</small>
         </label>
-        ${town ? `<p class="fee-note">Courier${town.courier ? ` (${esc(town.courier)})` : ''} to ${esc(town.name)}: ${t.estimate !== null ? `about <strong>${kwacha(t.estimate)}</strong>${packagingFee() ? ` (includes ${kwacha(packagingFee())} packing and drop-off)` : ''}` : 'fee confirmed on WhatsApp'}. The courier charges by parcel size, so we confirm the exact fee once your toys are packed.${s.courier_note ? ' ' + esc(s.courier_note) : ''}</p>` : ''}
+        ${town ? `<p class="fee-note">Platinum Courier to ${esc(town.name)}. We pack your toys and take them to Platinum for <strong>${kwacha(t.packing)}</strong>. Platinum's fee depends on the parcel${t.estimate !== null ? `, from about <strong>${kwacha(t.estimate)}</strong>` : ''}, so we send you the estimate on WhatsApp. You pay it all to us and we pay Platinum.${s.courier_note ? ' ' + esc(s.courier_note) : ''}</p>` : ''}
       ` : ''}
       <div class="field"><span>How will you pay after we confirm?</span>
         <div class="pays">${pays.map(([k, p]) => `<button type="button" class="chip" data-set="payment" data-value="${k}" aria-pressed="${c.payment === k}">${esc(p.label)}</button>`).join('')}</div>
@@ -928,15 +932,18 @@ function renderCart() {
       <div class="totals">
         <div><span>Toys</span><span>${kwacha(t.subtotal)}</span></div>
         ${t.discount ? `<div class="off"><span>${esc(state.code.code)} · ${state.code.percent}% off</span><span>-${kwacha(t.discount)}</span></div>` : ''}
-        <div><span>Delivery</span><span>${how === 'pickup' ? 'Free' : how === 'yango' ? (yango ? `About ${esc(yango)}, paid to driver` : 'Paid to driver') : t.estimate !== null && town ? `About ${kwacha(t.estimate)}, confirmed later` : 'To confirm'}</span></div>
+        ${how === 'courier' ? `
+        <div><span>${PACKING_LABEL}</span><span>${kwacha(t.packing)}</span></div>
+        <div><span>${PLATINUM_LABEL}</span><span>${t.estimate !== null && town ? `About ${kwacha(t.estimate)}` : 'On WhatsApp'}</span></div>`
+        : `<div><span>Delivery</span><span>${how === 'pickup' ? 'Free' : yango ? `About ${esc(yango)}, paid to driver` : 'Paid to driver'}</span></div>`}
         ${t.charge ? `<div class="charge"><span>${esc(momoLabel(c.payment))}</span><span>${kwachaExact(t.charge)}</span></div>` : ''}
-        <div class="grand"><span>Total</span><span>${kwachaExact(t.toPay)}${how === 'courier' ? ' + delivery' : ''}</span></div>
+        <div class="grand"><span>Total</span><span>${kwachaExact(t.toPay)}${how === 'courier' ? ' + Platinum fee' : ''}</span></div>
       </div>
       <p class="error-text" id="checkoutError" role="alert"></p>
       <div class="send-bar">
         <button class="btn wa block big" type="submit" id="placeOrder" ${state.busy ? 'disabled' : ''}>
           <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M20 12a8 8 0 0 1-11.7 7.1L4 20l1-4A8 8 0 1 1 20 12z"/></svg>
-          ${state.busy ? 'Holding your toys…' : `Send my order on WhatsApp · ${kwachaExact(t.toPay)}${how === 'courier' ? ' + delivery' : ''}`}
+          ${state.busy ? 'Holding your toys…' : `Send my order on WhatsApp · ${kwachaExact(t.toPay)}${how === 'courier' ? ' + Platinum fee' : ''}`}
         </button>
         <p>${isShopOpen(s)
           ? `We hold your toys for ${Math.round((s.hold_minutes || 120) / 60 * 10) / 10} hours while we confirm.`
