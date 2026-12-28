@@ -5,6 +5,7 @@
 import { esc, kwacha, waChatLink } from '../lib.js';
 import { receiptMoney, receiptWhen, receiptText } from '../till-lib.js';
 import { shared } from './app.js';
+import { supabase } from '../db.js';
 import { $, openPanel, toast } from './ui.js';
 
 const LOGO = new URL('../../img/logo.png', import.meta.url).href;
@@ -55,7 +56,8 @@ export function sendReceipt(phone, sale, items) {
 
 // ------------------------------------------------------------------ the panel
 // Shown after a sale, after an order is marked paid, and from any Receipt button.
-// opts: { title, lead (html), phone, done (button label), onClose, send }
+// opts: { title, lead (html), phone, done (button label), onClose, send, keepPhone }
+// keepPhone: a number typed here is saved on a shop sale that has none.
 // send: true opens WhatsApp straight away when there is a number.
 export function receiptPanel(sale, items, opts = {}) {
   const body = openPanel(`
@@ -71,9 +73,19 @@ export function receiptPanel(sale, items, opts = {}) {
     </div>
     <button type="button" class="btn go block" style="margin-top:14px" data-close-panel>${esc(opts.done || 'Done')}</button>`);
   const phone = () => $('#rcPhone', body).value.trim();
+  // A shop sale made without a number: a number typed here is kept on the
+  // sale too (once), so the customer list grows.
+  let kept = false;
+  const keep = () => {
+    const v = phone();
+    if (kept || !opts.keepPhone || sale.phone || sale.channel !== 'shop' || v.replace(/\D/g, '').length < 9) return;
+    kept = true;
+    supabase.rpc('sale_add_phone', { p_order: sale.id, p_phone: v }).then(({ error }) => { if (error) kept = false; });
+  };
   $('#rcPrint', body).onclick = () => printReceipt(receiptHtml(sale, items));
   $('#rcText', body).onclick = () => {
     if (!phone()) { $('#rcPhone', body).focus(); return toast('Type their WhatsApp number first', true); }
+    keep();
     sendReceipt(phone(), sale, items);
   };
   if (opts.send && phone()) {
@@ -82,6 +94,7 @@ export function receiptPanel(sale, items, opts = {}) {
       ? 'WhatsApp opened with the receipt. If it did not, tap the green button.'
       : 'Tap the green button to send the receipt on WhatsApp.';
   }
+  body.closest('dialog').addEventListener('close', keep);
   if (opts.onClose) body.closest('dialog').addEventListener('close', opts.onClose);
   return body;
 }

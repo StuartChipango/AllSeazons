@@ -390,6 +390,33 @@ test('the till: cashier-only login sells at shelf prices, takes the payment and 
   assert.ok(rep.months.reduce((s, m) => s + m.shop_sales, 0) >= 370);
 });
 
+test('the till phone box: returning customers are recognised and a late number is kept', async () => {
+  await call(staff, `select staff_add('Chipo', 'cashier7', 'secret1', '{till}')`);
+  const cashier = asEmail('cashier7@staff.allseazons.shop');
+  const a = await addToy({ name: 'Puzzle', price: 60 });
+  const b = await addToy({ name: 'Blocks', price: 80 });
+  const c = await addToy({ name: 'Rattle', price: 30 });
+  // A website order and a shop sale from the same mother, typed two ways.
+  const web = await place([{ toy_id: a.id }], { ...lusakaPickup, name: 'Grace Phiri', phone: '+260 966 555 444' });
+  await call(staff, `select set_order_status($1,'paid')`, [(await order(web.code)).id]);
+  await call(cashier, `select * from shop_sale($1, null, '0966555444', 'cash')`, [JSON.stringify([{ toy_id: b.id }])]);
+  const known = (await call(cashier, `select till_customer('096 655 5444') r`)).r;
+  assert.equal(known.orders, 2);
+  assert.equal(known.name, 'Grace Phiri', 'walk-in sales never hide the name on file');
+  assert.equal((await call(cashier, `select till_customer('0977 999 888') r`)).r, null, 'new number');
+  assert.equal((await call(cashier, `select till_customer('097') r`)).r, null, 'too short to look up');
+  await assert.rejects(call(stranger, `select till_customer('0966555444')`), /Staff only/);
+  // A number typed only on the receipt screen is kept on the sale, once.
+  const sale = await call(cashier, `select * from shop_sale($1, null, null, 'mtn')`, [JSON.stringify([{ toy_id: c.id }])]);
+  assert.equal(sale.phone, null);
+  await assert.rejects(call(cashier, `select sale_add_phone($1, '12')`, [sale.id]), /full phone number/);
+  assert.equal((await call(cashier, `select sale_add_phone($1, '0955 123 456') r`, [sale.id])).r, true);
+  assert.equal((await order(sale.code)).phone, '0955123456');
+  assert.equal((await call(cashier, `select sale_add_phone($1, '0955 000 000') r`, [sale.id])).r, false, 'never overwrites');
+  assert.equal((await call(cashier, `select sale_add_phone($1, '0955 000 000') r`, [(await order(web.code)).id])).r, false, 'shop sales only');
+  await assert.rejects(call(stranger, `select sale_add_phone($1, '0955000000')`, [sale.id]), /Staff only/);
+});
+
 test('tick boxes: each worker only gets the parts the owner ticked', async () => {
   const add = (login, roles) => call(staff, `select staff_add($1, $1, 'secret1', $2)`, [login, roles]);
   await add('snap1', '{upload}');

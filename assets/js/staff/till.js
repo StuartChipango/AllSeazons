@@ -25,7 +25,8 @@ let watcher = null;
 let cart = [];
 let pay = '';
 let cash = '';
-let customer = { name: '', phone: '' };
+let customer = { name: '', phone: '', known: null };
+let lookup = 0; // the latest returning-customer lookup, so a slow answer never shows for an old number
 let disc = { kind: '', value: '' }; // a discount on the whole sale: kind 'pct' or 'k'
 const DISC_PCT = [5, 10, 15];
 
@@ -209,19 +210,52 @@ function cartHtml() {
         <input type="number" min="0" inputmode="numeric" id="tillDisc" placeholder="K off" aria-label="Discount in kwacha" value="${disc.kind === 'k' ? esc(disc.value) : ''}"></div></div>
     <div class="till-sums" id="tillSums">${sumsHtml(sub, off)}</div>
     <p class="till-total"><span>Total</span><b>${kwacha(total)}</b></p>
+    <div class="till-phone">
+      <label class="field"><span>Customer's phone <small>(optional)</small></span><input type="tel" data-cust="phone" inputmode="tel" value="${esc(customer.phone)}" placeholder="e.g. 097 123 4567" autocomplete="off"></label>
+      <p class="till-known" id="tillKnown" role="status">${knownLine()}</p>
+      <details class="till-cust" ${customer.name ? 'open' : ''}><summary>Add their name</summary>
+        <label class="field"><span>Name</span><input type="text" data-cust="name" value="${esc(customer.name)}" autocomplete="off"></label>
+      </details>
+    </div>
     <div class="field"><span>How are they paying?</span>
       <div class="till-pay">${Object.entries(TILL_PAY).map(([k, label]) => `<button type="button" class="chip" data-pay="${k}" aria-pressed="${pay === k}">${label}</button>`).join('')}</div></div>
     ${pay === 'cash' ? `
       <label class="field"><span>Cash given (K)</span><input type="number" min="0" inputmode="numeric" id="tillCash" value="${esc(cash)}" placeholder="${total}"></label>
       <div class="till-quick">${quickCash(total).map((v) => `<button type="button" class="chip" data-cash="${v}">${kwacha(v)}</button>`).join('')}</div>
       <p class="till-change ${change === null && cash !== '' ? 'bad' : ''}" id="tillChange">${changeLine(total)}</p>` : ''}
-    <label class="field"><span>Customer's WhatsApp number, for the receipt</span><input type="tel" data-cust="phone" inputmode="tel" value="${esc(customer.phone)}" placeholder="e.g. 097 123 4567" autocomplete="off"></label>
-    <details class="till-cust" ${customer.name ? 'open' : ''}><summary>Customer's name (optional)</summary>
-      <label class="field"><span>Name</span><input type="text" data-cust="name" value="${esc(customer.name)}" autocomplete="off"></label>
-    </details>
     <p class="error-text" id="tillErr" role="alert"></p>
     <button type="button" class="btn go block till-done" id="tillDone" ${ready ? '' : 'disabled'}>${pay ? `Complete sale · ${kwacha(total)}` : 'Choose how they pay'}</button>
     <button type="button" class="linkish" id="tillClear">Clear the sale</button>`;
+}
+
+// The line under the phone box: why we ask, or who this customer is.
+function knownLine() {
+  const k = customer.known;
+  if (k === 'new') return 'New customer. Their number goes on the receipt and the customer list.';
+  if (k && k.orders) {
+    const last = new Date(k.last).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    return `<b>Welcome back${k.name ? `, ${esc(k.name.split(' ')[0])}` : ''}!</b> ${k.orders} order${k.orders === 1 ? '' : 's'} before, last on ${esc(last)}.`;
+  }
+  return 'For their WhatsApp receipt and birthday reminders. Skip it if they would rather not.';
+}
+
+// Typed a full number: is this a returning customer? Quietly does nothing
+// if the database update for this is not in yet.
+const digits = (v) => String(v || '').replace(/\D/g, '');
+async function findCustomer(el) {
+  const ask = ++lookup;
+  const phone = customer.phone;
+  customer.known = null;
+  const show = () => document.querySelectorAll('#tillKnown').forEach((p) => { p.innerHTML = knownLine(); });
+  if (digits(phone).length < 9) return show();
+  const { data, error } = await supabase.rpc('till_customer', { p_phone: phone });
+  if (ask !== lookup || error) return;
+  customer.known = data || 'new';
+  if (data?.name && !customer.name) {
+    customer.name = data.name;
+    $$('[data-cust="name"]', el).forEach((i) => { i.value = data.name; i.closest('details').open = true; });
+  }
+  show();
 }
 
 function sumsHtml(sub, off) {
@@ -292,6 +326,7 @@ function wireCart(el) {
       quickSums(el);
     } else if (t.dataset.cust) {
       customer[t.dataset.cust] = t.value;
+      if (t.dataset.cust === 'phone') findCustomer(el);
     }
   });
   el.addEventListener('change', (e) => { if (e.target.dataset.price || e.target.id === 'tillCash' || e.target.id === 'tillDisc') changed(); });
@@ -309,7 +344,7 @@ function quickSums(el) {
 }
 
 function reset() {
-  cart = []; pay = ''; cash = ''; customer = { name: '', phone: '' }; disc = { kind: '', value: '' };
+  cart = []; pay = ''; cash = ''; customer = { name: '', phone: '', known: null }; disc = { kind: '', value: '' };
   changed();
 }
 
@@ -346,7 +381,7 @@ function saleDone(sale, items, phone) {
   receiptPanel(sale, items, {
     title: `Sold: ${kwacha(sale.total)}`,
     lead: change ? `<p class="till-change big">Give change: <b>${kwacha(change)}</b></p>` : '',
-    phone, done: 'Next customer', send: true,
+    phone, done: 'Next customer', send: true, keepPhone: !phone,
     onClose: () => { if (root && !NARROW.matches) $('#tq', root)?.focus(); },
   });
 }
@@ -474,6 +509,6 @@ async function showToday(day = lusakaDay()) {
       supabase.from('orders').select('*').eq('id', b.dataset.receipt).maybeSingle(),
       supabase.from('order_items').select('name, toy_code, price, qty').eq('order_id', b.dataset.receipt).order('id'),
     ]);
-    if (sale) receiptPanel(sale, items || []);
+    if (sale) receiptPanel(sale, items || [], { keepPhone: true });
   };
 }

@@ -571,6 +571,12 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .till-change b { font: 700 22px var(--display); }
 .till-change.bad { color: var(--bad); }
 .till-change.big { padding: 12px 16px; border-radius: 16px; background: var(--yellow); border: 2.5px solid var(--ink); font-size: 18px; }
+.till-phone { margin: 2px 0 14px; padding: 12px 14px 4px; border-radius: 16px; background: var(--pink); }
+.till-phone .field { margin-bottom: 6px; }
+.till-phone .field small { font-weight: 600; color: var(--muted); }
+.till-phone input[type=tel] { font-size: 18px; letter-spacing: .02em; }
+.till-known { margin: 0 0 6px; font-size: 14px; line-height: 1.35; }
+.till-known b { font-weight: 800; }
 .till-cust summary { cursor: pointer; font-weight: 700; font-size: 13px; color: var(--muted); margin: 6px 0 8px; }
 .till-done { min-height: 60px; font-size: 18px; margin-top: 6px; }
 .till-cart .linkish, .till-cart-panel .linkish { display: block; margin: 12px auto 0; }
@@ -658,6 +664,14 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 
 /* Promos page (such as the Christmas Promo) */
 .promo-h { font-size: 20px; margin: 22px 0 10px; }
+.promo-h small { display: block; font: 700 14px var(--body); color: var(--muted); margin-top: 2px; }
+.slow-row { grid-template-columns: 64px 1fr auto; }
+.slow-plan { background: var(--pink); }
+.slow-plan p { margin: 0 0 10px; }
+.slow-plan .sub { color: var(--ink); opacity: .8; }
+.home-slow { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 12px 14px; border: 2.5px solid var(--ink); border-radius: 20px; background: var(--pink); text-decoration: none; box-shadow: var(--pop-sm); }
+.home-slow b { font: 700 26px var(--display); }
+.home-slow span { flex: 1; font-weight: 700; }
 .promo-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .promo-now-top { display: flex; align-items: center; gap: 12px; margin-right: auto; }
 .promo-preview { display: inline-flex; align-items: center; transform: rotate(-3deg); }

@@ -2,6 +2,7 @@ import { esc, kwacha, AUDIENCES } from '../lib.js';
 import { supabase, imageUrl } from '../db.js';
 import { shared, can } from './app.js';
 import { alertNudge } from './alerts.js';
+import { slowReport } from '../slow-lib.js';
 
 function weekStart() {
   // Monday 00:00 in Lusaka (UTC+2, no daylight saving).
@@ -72,8 +73,14 @@ export async function show(main) {
       .order('approved_at', { ascending: false, nullsFirst: false }).limit(12),
   ]);
 
+  // Slow toys (30+ days on the site): the weekly list, for whoever runs promos.
+  const slowNow = can('inventory')
+    ? import('./slow.js').then((m) => m.loadLiveToys('id,price,sale_price,promo_id,status,quantity,category,approved_at,restocked_at,created_at'))
+      .then((list) => slowReport(list), () => null)
+    : Promise.resolve(null);
   const visits = await visitorsToday;
   const bk = await books;
+  const sr = await slowNow;
   // Toys only: delivery and packaging money goes to the courier, not to us.
   const sales = (week.data || []).reduce((s, o) => s + o.subtotal, 0);
   const goal = shared.settings?.weekly_goal || 0;
@@ -111,6 +118,7 @@ export async function show(main) {
       ${bk ? `<a class="kpi" href="#books"><div class="l">Books this month</div><div class="n">${bk.profit < 0 ? '−' : ''}${kwacha(Math.abs(bk.profit))}</div><div class="l">profit so far · ${kwacha(bk.month.turnover) || 'K0'} in, ${kwacha(Number(bk.month.stock) + Number(bk.month.expenses) + Number(bk.month.setup)) || 'K0'} out ›</div></a>` : ''}
       ${can('owner') ? `<a class="kpi" href="#traffic"><div class="l">Website visitors today</div><div class="n">${visits ? visits.visitors : '–'}</div><div class="l">${visits ? `${visits.whatsapp} WhatsApp taps · see where from ›` : 'See where they come from ›'}</div></a>` : ''}
     </div>
+    ${sr?.count ? `<a class="home-slow" href="#slow"><b>${sr.count}</b><span>toys have been on the site 30 days or more${sr.newThisWeek ? ` · ${sr.newThisWeek} new this week` : ''}. See the list and a promo idea ›</span></a>` : ''}
     ${(fresh.data || []).length ? `<h2 style="font-size:20px;margin:4px 0 8px">Just added</h2>
     <div class="added">${fresh.data.map((t) => `<a href="${can('inventory catalog') ? '#stock' : '../#' + esc(t.code || '')}"><img src="${esc(imageUrl(t.thumb_path || t.photo_path || t.image_path))}" alt="" loading="lazy" decoding="async">${esc(t.name)}<br>${kwacha(t.price)}</a>`).join('')}</div>` : ''}
     <details class="more-box"><summary>What sells (charts)</summary>
@@ -122,7 +130,7 @@ export async function show(main) {
       <section class="card-box"><h2>Sold more than once</h2><p class="sub">Toys worth buying again</p>${bars(byName)}</section>
     </div>
     <section class="card-box" style="margin-top:12px">
-      <h2>Slow movers</h2><p class="sub">In the shop for over 60 days. Try a special price.</p>
+      <h2>Slow movers</h2><p class="sub">In the shop for over 60 days. <a href="#slow">See all slow toys ›</a></p>
       <div style="display:flex;gap:10px;overflow-x:auto">${(slow.data || []).map((t) => `
         <a href="#stock" style="width:110px;flex:none;text-decoration:none;font-size:13px">
           <img src="${esc(imageUrl(t.thumb_path || t.image_path))}" alt="" loading="lazy" style="width:110px;height:110px;border-radius:12px;object-fit:cover">

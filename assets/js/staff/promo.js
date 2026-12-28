@@ -9,8 +9,9 @@ import { supabase, imageUrl, friendlyError } from '../db.js';
 import { shared } from './app.js';
 import { $, $$, toast, confirmBox, busy } from './ui.js';
 import { searchToys, wireSearchBox } from '../search.js';
+import { daysOnSite, LAST_CHANCE } from '../slow-lib.js';
 
-const COLUMNS = 'id,code,name,brand,category,audience,condition,age_range,price,sale_price,is_special,status,quantity,thumb_path,image_path,promo_id,promo_face';
+const COLUMNS = 'id,code,name,brand,category,audience,condition,age_range,price,sale_price,is_special,status,quantity,thumb_path,image_path,promo_id,promo_face,approved_at,restocked_at,created_at';
 const SHOWN = 200;
 
 let root = null;
@@ -19,10 +20,13 @@ let toys = [];
 let promoId = null; // the promo this page works on
 let missing = false; // the promos update is not in the database yet
 const picked = new Set();
-const view = { q: '', category: '', kind: 'percent', value: '25' };
+const view = { q: '', category: '', kind: 'percent', value: '25', minDays: 0 };
+let fromSlow = false; // opened from Slow toys: a Last chance promo, slow toys first
 
 export async function show(main) {
   root = main;
+  fromSlow = location.hash.includes('?slow');
+  if (fromSlow) Object.assign(view, { minDays: 30, kind: 'percent', value: '20' });
   await shared.refresh();
   await load();
 }
@@ -75,8 +79,8 @@ function startHtml() {
     <p class="lead">A promo puts a tag on the toys you pick and lowers their price. The website shows the old price crossed out next to the new one.</p>
     <form class="card-box" id="startForm">
       <h2>Start a promo</h2>
-      <label class="field"><span>Name on the tag</span><input type="text" name="label" maxlength="40" required value="Christmas Promo"></label>
-      <label class="check-line"><input type="checkbox" name="christmas" checked> Santa and the elf on the tag</label>
+      <label class="field"><span>Name on the tag</span><input type="text" name="label" maxlength="40" required value="${fromSlow ? LAST_CHANCE : 'Christmas Promo'}"></label>
+      <label class="check-line"><input type="checkbox" name="christmas" ${fromSlow ? '' : 'checked'}> Santa and the elf on the tag</label>
       <div class="row-actions"><button class="btn go" type="submit">Start the promo</button></div>
     </form>
     ${ended.length ? `<h2 class="promo-h">Promos that ended</h2>
@@ -112,6 +116,7 @@ function runningHtml(p) {
       <input type="search" id="pq" placeholder="Search toys: teddy, car, AS-0012…" value="${esc(view.q)}" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="btn small search-go" type="button" id="pqGo">Search</button>
       <select id="pCat"><option value="">All types</option>${shared.categories.map((c) => `<option ${view.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <select id="pDays" aria-label="Time on the site">${[[0, 'Any time on the site'], [30, 'On the site 30+ days'], [45, 'On the site 45+ days'], [60, 'On the site 60+ days']].map(([d, l]) => `<option value="${d}" ${view.minDays === d ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn ghost small" type="button" id="tickShown">Tick all shown</button>
     </div>
     <div id="pickList"></div>
@@ -120,6 +125,7 @@ function runningHtml(p) {
 
 function candidates() {
   let list = toys.filter((t) => !t.promo_id && (!view.category || t.category === view.category));
+  if (view.minDays) list = list.filter((t) => daysOnSite(t) >= view.minDays).sort((a, b) => daysOnSite(b) - daysOnSite(a));
   if (view.q) list = searchToys(list, view.q).toys;
   return list;
 }
@@ -140,7 +146,7 @@ function drawPickList() {
       <label class="item-row promo-pick" data-id="${t.id}">
         <input type="checkbox" data-pick="${t.id}" ${picked.has(t.id) ? 'checked' : ''} aria-label="Tick ${esc(t.name)}">
         <img src="${esc(imageUrl(t.thumb_path || t.image_path))}" alt="" loading="lazy" decoding="async">
-        <div><div class="nm">${esc(t.name)}</div><div class="mt">${esc(t.code)}${t.category ? ' · ' + esc(t.category) : ''}${special ? ` · now special at ${kwacha(t.sale_price)}` : ''}</div></div>
+        <div><div class="nm">${esc(t.name)}</div><div class="mt">${esc(t.code)}${t.category ? ' · ' + esc(t.category) : ''}${view.minDays ? ` · ${daysOnSite(t)} days` : ''}${special ? ` · now special at ${kwacha(t.sale_price)}` : ''}</div></div>
         <div class="promo-price">${picked.has(t.id)
           ? (np === null ? `<span class="warn-text">Discount too small</span><br><span>${kwacha(t.price)}</span>` : `<b>${kwacha(np)}</b> <s>${kwacha(t.price)}</s>`)
           : `<span>${kwacha(t.price)}</span>`}</div>
@@ -247,6 +253,7 @@ function wire(p) {
   });
   wireSearchBox($('#pq', root), (v) => { view.q = v; drawPickList(); }, { button: $('#pqGo', root) });
   $('#pCat', root).onchange = (e) => { view.category = e.target.value; drawPickList(); };
+  $('#pDays', root).onchange = (e) => { view.minDays = Number(e.target.value); drawPickList(); };
   $('#tickShown', root).onclick = () => {
     for (const t of candidates().slice(0, SHOWN)) picked.add(t.id);
     drawPickList();
