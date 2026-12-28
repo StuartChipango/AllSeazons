@@ -1,9 +1,8 @@
 // The cover picture that leads every social media pack: the pack's type
 // (Learning Toys, Cars & Vehicles…) as the headline, how many toys and the
-// from-price, and the pricier toys of the pack in white photo cards on the
-// shop window stage. Built from the post maker's own pieces (render.js), so
-// it matches the posts made there: master pink or blue, the mascot pattern
-// in two corners, the logo untouched, Fredoka and the brand script.
+// from-price, and the three priciest toys of the pack as matted photos.
+// Two looks (grid and arch); master pink or blue only, the logo untouched,
+// the brand display face and Fredoka, the post maker's mascot pattern.
 
 import { loadStudioAssets, mascotPattern } from './render.js';
 import { loadBitmap, loadFrameFonts } from '../frame.js';
@@ -131,9 +130,6 @@ function footer(ctx, d, fonts, { color = INK, y = 1010 } = {}) {
   font(ctx, 500, 30, fonts);
   ctx.textAlign = 'right';
   ctx.fillText(`Delivery across Zambia  ·  ${d.wa}`, S - M, y + 2);
-}
-function kicker(ctx, d) {
-  return [d.count ? `${d.count} toy${d.count === 1 ? '' : 's'} in the shop` : '', d.from ? `from ${d.from}` : ''].filter(Boolean).join('  ·  ');
 }
 
 // The type as two lines in the brand display face, in ink (white on the pale
