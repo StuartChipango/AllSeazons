@@ -1,0 +1,43 @@
+<!doctype html><meta charset="utf-8"><title>Promo post graphics preview</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../../assets/css/base.css">
+<style>
+  body { margin: 0; padding: 16px; background: #eee; font-family: Fredoka, sans-serif; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  figure { margin: 0; } figcaption { font-size: 14px; margin-top: 4px; }
+  canvas { width: var(--w, 420px); height: auto; display: block; }
+</style>
+<body><div class="grid" id="out"></div>
+<script type="module">
+// Promo post graphics in the social pack cover style. Each ?p= is one graphic:
+// headline line 1|line 2|short line|theme|blob top|blob words|toy codes (comma).
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../../assets/js/config.js';
+import { renderCover } from '../../assets/js/studio/cover.js';
+import { loadStudioAssets } from '../../assets/js/studio/render.js';
+import { loadBitmap } from '../../assets/js/frame.js';
+import { effectivePrice, kwacha } from '../../assets/js/lib.js';
+const q = new URLSearchParams(location.search);
+if (q.get('w')) document.documentElement.style.setProperty('--w', q.get('w'));
+const px = Number(q.get('px') || 2160);
+const images = await loadStudioAssets();
+for (const spec of q.getAll('p')) {
+  const [l1, l2, line, theme, top, words, codes] = spec.split('|');
+  const list = codes.split(',');
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,price,sale_price,promo_id,status,image_path,photo_path&code=in.(${list.join(',')})`, {
+    headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+  });
+  const toys = (await res.json()).sort((a, b) => list.indexOf(a.code) - list.indexOf(b.code));
+  const cards = [];
+  for (const t of toys.slice(0, 4)) {
+    const url = `${SUPABASE_URL}/storage/v1/object/public/toys/${t.photo_path || t.image_path}`;
+    try { cards.push({ img: await loadBitmap(await (await fetch(url)).blob()), price: kwacha(effectivePrice(t)) }); } catch {}
+  }
+  const c = renderCover({ title: `${l1}\n${l2}`, line, theme, cards, from: words, fromTop: top }, images, px);
+  const f = document.createElement('figure');
+  f.append(c);
+  f.insertAdjacentHTML('beforeend', `<figcaption>${toys.map((t) => `${t.code} ${t.name} ${kwacha(effectivePrice(t))}`).join(' · ')}</figcaption>`);
+  document.getElementById('out').append(f);
+}
+document.body.dataset.done = '1';
+</script>
+</body>

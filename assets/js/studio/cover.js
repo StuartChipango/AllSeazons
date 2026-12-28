@@ -35,6 +35,11 @@ export const coverTheme = (title) => (PINK.has(title) ? 'pink' : 'brand');
 
 // "Cars & Vehicles" -> ["Cars &", "Vehicles"]; "Learning Toys" -> ["Learning", "Toys"].
 export function headlineLines(title) {
+  // A line break in the title (a promo post) says where line 2 starts.
+  if (String(title || '').includes('\n')) {
+    const [a, ...b] = String(title).split('\n');
+    return [a.trim(), b.join(' ').trim()];
+  }
   const words = String(title || '').trim().split(/\s+/).filter(Boolean);
   if (words.length < 2) return [words[0] || 'Our toys', ''];
   const amp = words.indexOf('&');
@@ -396,7 +401,7 @@ function blobTag(ctx, { x, y, k, tilt = -0.08, top = '', words }) {
 
 // cards: [{ img, price }] priciest first. Small tiles first, so the big one
 // floats in front; then the from-price on top of everything.
-export function drawTiles(ctx, { cards = [], from }) {
+export function drawTiles(ctx, { cards = [], from, fromTop = 'from' }) {
   const list = cards.slice(0, 4);
   const spots = SPOTS[list.length] || [];
   const order = spots.map((p, i) => ({ p, c: list[i], i })).reverse();
@@ -404,7 +409,7 @@ export function drawTiles(ctx, { cards = [], from }) {
     glazedTile(ctx, c.img, { x, y, size, tilt, lean: LEAN[i], flare: i === 0 ? 1 : i === 2 ? 0.7 : 0, trail: TRAIL[i], shape: SHAPES[i], pop: POP[i] });
     if (c.price) blobTag(ctx, { x: x + size * tx * 0.95, y: y + size * ty * 0.9, k: size > 300 ? 0.72 : 0.6, tilt: tilt * 0.6 - 0.07, words: c.price });
   }
-  if (from) blobTag(ctx, { x: 196, y: 650, k: 1.5, tilt: -0.1, top: 'from', words: from });
+  if (from) blobTag(ctx, { x: 196, y: 650, k: 1.5, tilt: -0.1, top: fromTop, words: from });
 }
 
 // ---------- stacked 3D type ----------
