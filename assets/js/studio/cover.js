@@ -110,18 +110,7 @@ function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail }) {
   const depth = size * 0.07;
   ctx.save();
   ctx.translate(x, y);
-  ctx.rotate(tilt);
-  ctx.transform(1, lean[1], lean[0], 1, 0, 0);
   const k = unit(ctx);
-  // Air trail: two faint ghosts behind the small tiles, as if they are
-  // still drifting into place.
-  if (trail) {
-    for (const [t, a] of [[0.16, 0.10], [0.08, 0.16]]) {
-      ctx.fillStyle = `rgba(255,255,255,${a})`;
-      rrect(ctx, -h - size * t * trail[0], -h - size * t * trail[1], size, size, r);
-      ctx.fill();
-    }
-  }
   // Floating shadow, well below the tile. Drawn from a copy far off the
   // page, so only its soft shadow lands here.
   ctx.save();
@@ -134,6 +123,17 @@ function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail }) {
   rrect(ctx, -h * 0.84 - far, -h * 0.8, size * 0.84, size * 0.84, r);
   ctx.fill();
   ctx.restore();
+  ctx.rotate(tilt);
+  ctx.transform(1, lean[1], lean[0], 1, 0, 0);
+  // Air trail: two faint ghosts behind the small tiles, as if they are
+  // still drifting into place.
+  if (trail) {
+    for (const [t, a] of [[0.16, 0.10], [0.08, 0.16]]) {
+      ctx.fillStyle = `rgba(255,255,255,${a})`;
+      rrect(ctx, -h - size * t * trail[0], -h - size * t * trail[1], size, size, r);
+      ctx.fill();
+    }
+  }
   // Slab edge: the tile's thickness, shaded darker towards the bottom.
   const side = ctx.createLinearGradient(0, h - depth, 0, h + depth);
   side.addColorStop(0, '#ebe4e8');
