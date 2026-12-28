@@ -1,6 +1,7 @@
 import { esc, kwacha, AUDIENCES } from '../lib.js';
 import { supabase, imageUrl } from '../db.js';
 import { shared, can } from './app.js';
+import { alertNudge } from './alerts.js';
 
 function weekStart() {
   // Monday 00:00 in Lusaka (UTC+2, no daylight saving).
@@ -95,6 +96,7 @@ export async function show(main) {
       <img class="mascot" src="../assets/img/mascots/sammy.webp" alt="" width="104" height="127" loading="lazy" decoding="async">
     </section>
     <h1 class="sr-only">Home</h1>
+    <div id="alertNudge"></div>
     ${bk?.reminder ? `<a class="bk-remind ${bk.reminder.urgent ? 'urgent' : ''}" href="#books?m=${esc(bk.reminder.month)}"><b>${esc(bk.reminder.text)}</b><span>Open the Books ›</span></a>` : ''}
     <nav class="stories" aria-label="Jobs waiting">
       ${story('#review', review.count, 'Review', 'review')}
@@ -128,4 +130,5 @@ export async function show(main) {
     </section>
     </details>
     <div class="mobile-more">${can('owner') ? '<a class="btn ghost" href="#books">Books</a>' : ''}${can('inventory') ? '<a class="btn ghost" href="#boxes">Boxes</a>' : ''}<a class="btn ghost" href="../" target="_blank">View shop</a></div>`;
+  alertNudge(main.querySelector('#alertNudge'), can('owner'), can('orders')).catch(() => {});
 }

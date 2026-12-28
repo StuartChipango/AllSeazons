@@ -102,7 +102,10 @@ function accountHtml() {
 }
 
 function wireAccount() {
-  wireAlerts(root, { shared, can });
+  wireAlerts(root, { shared, can }).then(() => {
+    // Home's "Turn them on" link opens #settings?alerts.
+    if (location.hash.includes('?alerts')) $('#saleAlerts', root)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   $('#signOutHere', root).onclick = () => document.getElementById('signOut').click();
   $('#myPassword', root).onsubmit = async (e) => {
     e.preventDefault();

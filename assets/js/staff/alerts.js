@@ -13,6 +13,22 @@ import { $, $$, toast, busy } from './ui.js';
 
 export const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
+// What kind of device this is, so the steps fit it.
+//   ios-tab   iPhone/iPad in Safari: alerts only work once the app is on the Home Screen
+//   ios-app   iPhone/iPad, opened from the Home Screen icon
+//   android   Android phone or tablet
+//   computer  Windows, Mac, Linux
+export function platform(ua = navigator.userAgent, standalone = isStandalone(), touchMac = navigator.maxTouchPoints > 1) {
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touchMac);
+  if (ios) return standalone ? 'ios-app' : 'ios-tab';
+  if (/Android/.test(ua)) return 'android';
+  return 'computer';
+}
+function isStandalone() {
+  try { return matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch { return false; }
+}
+const here = () => (platform() === 'computer' ? 'this computer' : 'this phone');
+
 const SOUND = new URL('../../sounds/cha-ching.wav', import.meta.url).href;
 let audio = null;
 
@@ -49,11 +65,15 @@ async function ready() {
   return reg || (await startWorker()) || Promise.reject(new Error('This phone cannot get alerts from the app.'));
 }
 
-function deviceName() {
-  const ua = navigator.userAgent;
+export function deviceName(ua = navigator.userAgent, standalone = isStandalone()) {
   const model = ua.match(/Android [\d.]+; ([^;)]+)/)?.[1];
-  return (model ? model.replace(/ Build.*/, '') : /Android/.test(ua) ? 'Android phone' : /iPhone|iPad/.test(ua) ? 'iPhone' : 'Computer')
-    + (matchMedia('(display-mode: standalone)').matches ? ' (app)' : ' (browser)');
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'Safari';
+  const what = model && model !== 'K' ? model.replace(/ Build.*/, '')
+    : /Android/.test(ua) ? 'Android phone'
+    : /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone'
+    : /Windows/.test(ua) ? `Windows PC, ${browser}`
+    : /Macintosh/.test(ua) ? `Mac, ${browser}` : `Computer, ${browser}`;
+  return what + (standalone ? ' (app)' : '');
 }
 
 async function save(sub) {
@@ -81,6 +101,7 @@ const sameKey = (sub, key) => {
 };
 
 export async function status() {
+  if (platform() === 'ios-tab') return 'install-ios';
   if (!supported) return 'unsupported';
   if (Notification.permission === 'denied') return 'blocked';
   const r = await ready().catch(() => null);
@@ -90,7 +111,7 @@ export async function status() {
 
 export async function turnOn() {
   const perm = await Notification.requestPermission();
-  if (perm !== 'granted') throw new Error('Notifications are blocked for this app. Allow them in the phone settings, then try again.');
+  if (perm !== 'granted') throw new Error(`Notifications are blocked on ${here()}. Follow the steps on this card to allow them, then try again.`);
   const r = await ready();
   const key = await serverKey();
   let sub = await r.pushManager.getSubscription();
@@ -112,7 +133,22 @@ export async function sendTest() {
   const sub = await r.pushManager.getSubscription();
   const { data, error } = await supabase.functions.invoke('sale-alert', { body: { action: 'test', endpoint: sub?.endpoint } });
   if (error) throw new Error('The test could not be sent. Check the sale-alert function is deployed.');
-  if (!data?.sent) throw new Error('The test did not reach this phone. Turn alerts off and on again.');
+  if (!data?.sent) throw new Error(`The test did not reach ${here()}. Turn alerts off and on again.`);
+}
+
+// Ring every phone and computer that has alerts on (the test goes to all
+// when no endpoint is given). Returns how many it reached.
+export async function ringAll() {
+  const { data, error } = await supabase.functions.invoke('sale-alert', { body: { action: 'test' } });
+  if (error) throw new Error('The test could not be sent. Check the sale-alert function is deployed.');
+  return { sent: data?.sent || 0, devices: data?.phones || 0 };
+}
+
+// Every phone and computer that gets alerts (staff can read the list).
+export async function devices() {
+  const { data, error } = await supabase.from('push_subscriptions')
+    .select('endpoint, device, staff_email, created_at, last_sent_at, alerts').order('created_at');
+  return error ? null : data || [];
 }
 
 // The alerts each phone can switch on or off (push_subscriptions.alerts).
@@ -165,9 +201,55 @@ export function alertsHtml() {
   return `
     <section class="settings-section card-box" id="saleAlerts">
       <h2>Alerts</h2>
-      <p class="sub">Cha-ching! This phone rings with new website orders, even when the app is closed. Pick what else should ring below.</p>
+      <p class="sub">Cha-ching! Each phone and computer with alerts on rings for new website orders, even when the app is closed. Pick what else should ring below.</p>
       <div id="alertsBody"><p class="sub">Checking…</p></div>
     </section>`;
+}
+
+// Plain steps for each kind of device, shown when alerts can't go on yet.
+export function helpSteps(st, kind = platform()) {
+  if (st === 'install-ios') return [
+    'iPhone and iPad only ring for apps on the Home Screen. In Safari, tap the Share button (square with an arrow).',
+    'Tap <b>Add to Home Screen</b>, then <b>Add</b>.',
+    'Close Safari. Open <b>AS Staff</b> from your Home Screen and sign in.',
+    'Go to <b>Me</b>, then <b>Alerts</b>, then <b>Turn on order alerts</b> and tap <b>Allow</b>.',
+    'Needs iPhone software 16.4 or newer (Settings, General, About).',
+  ];
+  if (st === 'unsupported') return kind === 'computer'
+    ? ['This browser cannot get alerts. Open <b>allseazons.shop/staff</b> in <b>Chrome</b> or <b>Edge</b> and turn them on there.']
+    : ['This browser cannot get alerts. Open <b>allseazons.shop/staff</b> in <b>Chrome</b>, then menu ⋮ and <b>Add to Home screen</b> (or <b>Install app</b>).'];
+  if (st === 'blocked') return {
+    android: ['Notifications are blocked here. Open phone <b>Settings</b>, then <b>Apps</b>, then <b>AS Staff</b> (or <b>Chrome</b>), then <b>Notifications</b>, and switch them on.', 'Come back to this page and tap <b>Turn on order alerts</b>.'],
+    'ios-app': ['Notifications are blocked here. Open iPhone <b>Settings</b>, then <b>Notifications</b>, then <b>AS Staff</b>, and switch on <b>Allow Notifications</b>.', 'Come back to this page and tap <b>Turn on order alerts</b>.'],
+    computer: ['Notifications are blocked here. Click the icon just left of the web address, then <b>Site settings</b> (or <b>Permissions</b>), and set <b>Notifications</b> to <b>Allow</b>.', 'Reload this page and tap <b>Turn on order alerts</b>.'],
+  }[kind === 'ios-tab' ? 'ios-app' : kind];
+  return [];
+}
+
+function keepRinging(kind = platform()) {
+  return {
+    android: 'To ring even when the app is closed: phone Settings, Apps, Chrome, Battery, set to <b>Unrestricted</b>. Keep Do Not Disturb off in shop hours.',
+    'ios-app': 'Keep Focus and Do Not Disturb off in shop hours, or add AS Staff to the allowed apps.',
+    computer: 'This computer rings while Chrome or Edge is running, even with the staff app closed. On Windows, check Settings, System, Notifications: Chrome (or Edge) is on and Do not disturb is off. On a Mac: System Settings, Notifications, Chrome.',
+  }[kind] || '';
+}
+
+const ago = (t) => {
+  if (!t) return 'not rung yet';
+  const m = Math.round((Date.now() - new Date(t)) / 60000);
+  return m < 60 ? `rang ${m} min ago` : m < 48 * 60 ? `rang ${Math.round(m / 60)} h ago` : `rang ${new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
+};
+
+function devicesHtml(list, mine, isOwner) {
+  if (!list) return '';
+  const rows = list.map((d) => `
+      <li><b>${esc(d.device || 'Device')}</b>${d.endpoint === mine ? ' <span class="pill">this one</span>' : ''}
+        <small>${esc((d.staff_email || '').split('@')[0])} · ${esc(ago(d.last_sent_at))}${(d.alerts || []).includes('order') ? '' : ' · new orders switched off'}</small></li>`).join('');
+  return `
+    <h3 style="margin:14px 0 6px">Phones and computers that ring</h3>
+    ${list.length ? `<ul class="my-access">${rows}</ul>` : `<p class="lead" style="margin:0 0 8px"><b>None yet.</b> No phone or computer gets order alerts, so nothing rings when a customer orders.</p>`}
+    ${list.length && isOwner ? '<div class="row-actions" style="justify-content:flex-start"><button class="btn small ghost" type="button" data-alert="all">Ring them all now</button></div>' : ''}
+    <p class="sub" style="margin:6px 0 0">Turn alerts on once on each phone and computer, on this same page.</p>`;
 }
 
 export async function wireAlerts(root, app) {
@@ -176,24 +258,29 @@ export async function wireAlerts(root, app) {
   if (!body) return;
   const st = await status();
   const msg = {
-    unsupported: 'This browser cannot get alerts. On Android, open the staff app in Chrome and install it (menu ⋮ then "Add to Home screen").',
-    blocked: 'Notifications are blocked for this app. Open phone Settings, then Apps, then Chrome (or AS Staff), then Notifications, and allow them. Then come back here.',
-    off: 'Alerts are off on this phone.',
-    on: '<b>On.</b> This phone gets the alerts ticked below.',
+    'install-ios': 'Alerts are not on yet. Put the app on your Home Screen first:',
+    unsupported: 'Alerts are not available in this browser.',
+    blocked: `Alerts are blocked on ${here()}.`,
+    off: `Alerts are off on ${here()}.`,
+    on: `<b>On.</b> ${here()[0].toUpperCase() + here().slice(1)} rings for the alerts ticked below.`,
   }[st];
+  const steps = helpSteps(st);
   const endpoint = st === 'on' ? await myEndpoint().catch(() => null) : null;
   const kinds = endpoint ? await loadSwitches(endpoint) : null;
+  const list = await devices();
   body.innerHTML = `
-    <p class="lead" style="margin:0 0 10px">${st === 'on' ? msg : esc(msg)}</p>
+    <p class="lead" style="margin:0 0 10px">${msg}</p>
+    ${steps.length ? `<ol class="alert-steps">${steps.map((x) => `<li>${x}</li>`).join('')}</ol>` : ''}
     <div class="row-actions" style="justify-content:flex-start">
-      ${st === 'off' ? '<button class="btn small" type="button" data-alert="on">Turn on sale alerts</button>' : ''}
-      ${st === 'on' ? '<button class="btn small" type="button" data-alert="test">Send a test</button>' : ''}
-      ${st !== 'unsupported' ? '<button class="btn small ghost" type="button" data-alert="sound">Play the cha-ching</button>' : ''}
+      ${st === 'off' || st === 'blocked' ? '<button class="btn small" type="button" data-alert="on">Turn on order alerts</button>' : ''}
+      ${st === 'on' ? '<button class="btn small" type="button" data-alert="test">Send a test here</button>' : ''}
+      ${st !== 'unsupported' && st !== 'install-ios' ? '<button class="btn small ghost" type="button" data-alert="sound">Play the cha-ching</button>' : ''}
       ${st === 'on' ? '<button class="btn small ghost" type="button" data-alert="off">Turn off</button>' : ''}
     </div>
+    ${st === 'on' ? `<p class="sub" style="margin:8px 0 0">${keepRinging()}</p>` : ''}
     ${kinds ? switchesHtml(kinds) : st === 'on' ? '<p class="sub" style="margin:8px 0 0">More alerts (till sales, low stock, orders not collected...) appear here once the owner runs the latest <b>sale-alerts.sql</b>.</p>' : ''}
-    ${limitsHtml(shared.settings, can('owner'))}
-    ${st === 'on' ? '<p class="sub" style="margin:8px 0 0">When the app is closed the phone plays its normal notification sound. To make that a cha-ching too, see "Change the alert sound" in SETUP.md.</p>' : ''}`;
+    ${devicesHtml(list, endpoint, can('owner'))}
+    ${limitsHtml(shared.settings, can('owner'))}`;
   const box = $('#alertKinds', body);
   if (box) box.onchange = async () => {
     const want = $$('input:checked', box).map((i) => i.value);
@@ -220,13 +307,43 @@ export async function wireAlerts(root, app) {
     if (what === 'sound') return playChaChing();
     busy(b, true);
     try {
-      if (what === 'on') { await turnOn(); playChaChing(); toast('Alerts are on'); }
-      if (what === 'off') { await turnOff(); toast('Alerts are off on this phone'); }
+      if (what === 'on') {
+        await turnOn();
+        playChaChing();
+        // Ring straight away, so you know it works here.
+        await sendTest().then(() => toast('Alerts are on. A test alert is on its way.'), () => toast('Alerts are on'));
+      }
+      if (what === 'off') { await turnOff(); toast(`Alerts are off on ${here()}`); }
       if (what === 'test') { await sendTest(); toast('Test sent. Look at the top of the screen.'); }
+      if (what === 'all') {
+        const r = await ringAll();
+        toast(r.sent ? `Test sent to ${r.sent} of ${r.devices} phones and computers` : 'The test reached no phone or computer');
+      }
     } catch (err) {
       toast(friendlyError(err), true);
     }
     busy(b, false);
-    if (what !== 'test') wireAlerts(root, app);
+    if (what !== 'test' && what !== 'all') wireAlerts(root, app);
   };
+}
+
+// ---- The reminder on Home while this device does not ring ----
+// Shows until alerts are on here. The owner also sees it when no device at
+// all gets order alerts.
+export async function alertNudge(el, isOwner, wantsOrders = true) {
+  if (!el || (!isOwner && !wantsOrders)) return;
+  const st = await status().catch(() => 'off');
+  let text = '';
+  if (st !== 'on') {
+    text = {
+      'install-ios': 'Order alerts are off on this iPhone. Put the app on your Home Screen to get them',
+      unsupported: 'This browser cannot ring for new orders',
+      blocked: `Order alerts are blocked on ${here()}`,
+      off: `Order alerts are off on ${here()}`,
+    }[st] || '';
+  } else if (isOwner) {
+    const list = await devices();
+    if (list && !list.some((d) => (d.alerts || []).includes('order'))) text = 'No phone or computer rings for new website orders';
+  }
+  el.innerHTML = text ? `<a class="alert-nudge" href="#settings?alerts"><b>${esc(text)}.</b><span>Turn them on ›</span></a>` : '';
 }
