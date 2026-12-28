@@ -160,8 +160,8 @@
 }
 .promo-tag .face { position: relative; z-index: 1; flex: none; width: 70px; height: auto; margin: -20px -28px -12px -8px; }
 .promo-tag.with-face .label { padding-left: 32px; }
-/* Narrow phones: the words go on two lines so the tag stays on the card. */
-@container (max-width: 200px) {
+/* Phones: the words go on two lines, so the tag stays clear of the Used / New blob. */
+@container (max-width: 240px) {
   .promo-tag .label { white-space: normal; width: min-content; border-radius: 16px; font-size: 15px; padding: 5px 11px; }
   .promo-tag.with-face .label { padding-left: 26px; }
   .promo-tag .face { width: 60px; margin-right: -24px; }
