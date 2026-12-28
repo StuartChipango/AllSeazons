@@ -26,5 +26,19 @@ const wait = (sel) => new Promise((ok) => {
 });
 const clicks = (new URLSearchParams(location.search).get('click') || '').split('|').filter(Boolean);
 for (const sel of clicks) { const el = await wait(sel); el?.click(); await new Promise((r) => setTimeout(r, 400)); }
+// Anything wider than the screen (not inside a box meant to scroll sideways).
+window.audit = () => {
+  const W = document.documentElement.clientWidth;
+  const scrolls = (el) => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(p).overflowX)) return true; } return false; };
+  const name = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).join('.') : '');
+  const bad = [...document.querySelectorAll('body *')].filter((el) => {
+    if (el.closest('dialog:not([open]), [hidden]')) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.right > W + 1 && !scrolls(el);
+  });
+  return bad.filter((el) => !bad.includes(el.parentElement)).map((el) => `${name(el)} (${Math.round(el.getBoundingClientRect().right - W)} px too wide): ${(el.textContent || '').trim().slice(0, 40)}`);
+};
+window.auditDone = true;
 </script>
 </body></html>

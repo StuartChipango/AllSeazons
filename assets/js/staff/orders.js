@@ -148,7 +148,7 @@ function orderCard(o) {
         <span>Toys ${kwacha(o.subtotal)} <small>(sale${o.discount ? `, after ${kwacha(o.discount)} off${o.discount_code ? ' with ' + esc(o.discount_code) : ''}` : ''})</small></span>
         ${parts ? `<span>Packing and drop-off ${kwacha(parts.packing)}</span>
         <span>Platinum fee ${parts.pending ? '<b class="warn-text">not set</b>' : `${kwacha(parts.platinum)} <small>(estimate, we pay Platinum)</small>`}</span>`
-        : `<span>Delivery ${feeUnknown ? '<b class="warn-text">not set</b>' : o.delivery_fee ? `${kwacha(o.delivery_fee)} <small>(to courier)</small>` : o.delivery_method === 'yango' ? 'paid to driver' : 'free'}</span>`}
+        : o.channel === 'shop' ? '' : `<span>Delivery ${feeUnknown ? '<b class="warn-text">not set</b>' : o.delivery_fee ? `${kwacha(o.delivery_fee)} <small>(to courier)</small>` : o.delivery_method === 'yango' ? 'paid to driver' : 'free'}</span>`}
         ${charge ? `<span>${esc(momoLabel(wallet))} ${kwachaExact(charge)} <small>(customer adds it)</small></span>` : ''}
         <strong>Customer pays ${kwachaExact(o.total + charge)}${feeUnknown ? (parts ? ' + Platinum fee' : ' + courier') : ''}</strong>
       </div>
