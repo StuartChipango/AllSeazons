@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PREVIEW: Platinum courier messages</title>
+<style>
+  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: #efe7de; color: #111; }
+  h1 { font-size: 15px; margin: 0; padding: 12px 14px; background: #075e54; color: #fff; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #555; margin: 18px 14px 6px; }
+  .b { background: #fff; margin: 0 14px 8px; padding: 9px 11px; border-radius: 10px; white-space: pre-wrap; box-shadow: 0 1px 1px rgba(0,0,0,.12); }
+  .me { background: #d9fdd3; margin-left: 40px; }
+  .them { margin-right: 40px; }
+  .note { margin: 4px 14px 0; font-size: 12px; color: #555; }
+</style>
+</head>
+<body>
+<h1>PREVIEW ONLY · Kitwe order, 2 toys, MTN Money</h1>
+<h2>1. Parent sends this from the basket</h2>
+<div class="b me" id="m1"></div>
+<h2>2. Staff tap Medium K150, then "Send the full total"</h2>
+<div class="b them" id="m2"></div>
+<p class="note">Sample order only. Platinum list price K150 is the shop's Kitwe price in Settings.</p>
+<script type="module">
+  import { orderMessage, platinumInvoice, momoFee } from '../../assets/js/lib.js';
+  const order = {
+    code: 'ORD-1088', customer_name: 'Mwila', phone: '0966000111', location: 'out_of_town', town: 'Kitwe',
+    courier: 'Platinum', delivery_method: 'courier', address: null, parcel_size: null, item_count: 2,
+    subtotal: 220, packing_fee: 40, delivery_fee: null, delivery_estimate: 150, total: 260,
+    payment: 'mtn', hold_until: '2026-12-29T09:30:00Z',
+    items: [
+      { code: 'AS-0514', name: 'Shape sorter house', condition: 'used', price: 120, qty: 1 },
+      { code: 'AS-0529', name: 'Wooden counting abacus', condition: 'used', price: 100, qty: 1 },
+    ],
+  };
+  order.momo_fee = momoFee(order.total, 'mtn', null);
+  document.getElementById('m1').textContent = orderMessage(order, 'https://allseazons.shop/order.html?o=ORD-1088&k=…');
+  const packed = { ...order, delivery_fee: 190, parcel_size: 'medium', total: 410 };
+  document.getElementById('m2').textContent = platinumInvoice(packed, null);
+</script>
+</body>
+</html>
