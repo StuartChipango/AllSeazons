@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>Social pack covers preview</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../../assets/css/base.css">
+<style>
+  body { margin: 0; padding: 16px; background: #eee; font-family: Fredoka, sans-serif; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  figure { margin: 0; } figcaption { font-size: 14px; margin-top: 4px; }
+  canvas { width: var(--w, 420px); height: auto; display: block; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+</style>
+<body><div class="grid" id="out"></div>
+<script type="module">
+// Covers for the live shop's toy types, made by the same code as the staff
+// app's Social media pack (studio/cover.js). ?cat=Learning%20Toys for one,
+// ?px=1080 for the size, ?w=360px for how wide each shows here.
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../../assets/js/config.js';
+import { coverFacts, coverPage } from '../../assets/js/studio/cover.js';
+import { loadStudioAssets, renderPage } from '../../assets/js/studio/render.js';
+import { loadBitmap } from '../../assets/js/frame.js';
+const q = new URLSearchParams(location.search);
+if (q.get('w')) document.documentElement.style.setProperty('--w', q.get('w'));
+const px = Number(q.get('px') || 1080);
+const res = await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,category,price,sale_price,status,image_path,photo_path,created_at&status=eq.available`, {
+  headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+});
+const toys = await res.json();
+const photo = (t) => `${SUPABASE_URL}/storage/v1/object/public/toys/${t.photo_path || t.image_path}`;
+const cats = q.get('cat') ? q.getAll('cat') : [...new Set(toys.map((t) => t.category).filter(Boolean))].sort();
+const base = await loadStudioAssets();
+for (const cat of cats) {
+  const facts = coverFacts(toys.filter((t) => t.category === cat), cat, photo);
+  const images = new Map(base);
+  const cards = [];
+  for (const [i, t] of facts.toys.entries()) {
+    try { images.set(`c${i}`, await loadBitmap(await (await fetch(t.url)).blob())); cards.push({ src: `c${i}`, price: t.price }); } catch {}
+  }
+  const c = renderPage(coverPage({ ...facts, toys: cards }), images, px);
+  const f = document.createElement('figure');
+  f.append(c);
+  f.insertAdjacentHTML('beforeend', `<figcaption>${cat}: ${facts.count} toys, from ${facts.from}</figcaption>`);
+  document.getElementById('out').append(f);
+}
+document.body.dataset.done = '1';
+</script>
+</body>

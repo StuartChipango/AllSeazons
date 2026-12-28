@@ -80,11 +80,14 @@ export function seg(name, value, options) {
 export function busy(button, on, text) {
   if (!button) return;
   if (on) {
-    button.dataset.label = button.innerHTML;
+    // Called again to show progress: keep the label from before the first call.
+    if (button.dataset.busy !== '1') button.dataset.label = button.innerHTML;
+    button.dataset.busy = '1';
     button.disabled = true;
     if (text) button.textContent = text;
   } else {
     button.disabled = false;
+    delete button.dataset.busy;
     if (button.dataset.label) button.innerHTML = button.dataset.label;
   }
 }

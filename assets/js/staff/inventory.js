@@ -1,4 +1,4 @@
-import { esc, kwacha, AGES, AUDIENCES, CONDITIONS, effectivePrice, isNewStock, parseCsv, toCsv, legacyRowToToy } from '../lib.js';
+import { esc, kwacha, AGES, AUDIENCES, CONDITIONS, effectivePrice, isNewStock, parseCsv, toCsv, legacyRowToToy, shopLink } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { shared, refreshBadges, can } from './app.js';
 import { $, $$, toast, openPanel, closePanel, confirmBox, seg, download, busy, dateLabel } from './ui.js';
@@ -71,7 +71,7 @@ function render() {
     <div class="page-head">
       <h1>${can('inventory') ? 'Stock' : 'Toys'}</h1>
       ${can('catalog') ? `<button class="btn small" id="catalogBtn" title="A link and a picture of the toys listed below (in the shop), to send to customers">Catalog</button>
-      <button class="btn small" id="socialPack" title="The framed pictures and captions of the toys listed below, for Facebook and the other pages">Social media pack</button>` : ''}
+      <button class="btn small" id="socialPack" title="A cover picture, then the framed pictures and captions of the toys listed below, for Facebook and the other pages">Social media pack</button>` : ''}
       ${can('inventory') ? `<button class="btn ghost small" id="exportCsv">Export CSV</button>
       <label class="btn ghost small">Import CSV<input type="file" accept=".csv,text/csv" id="importCsv" hidden></label>` : ''}
     </div>
@@ -96,6 +96,10 @@ function render() {
   }
   const found = listed();
   const list = found.toys;
+  // Pick a type (Learning Toys…) and the pack button says so: one tap makes
+  // that type's pack, cover first, for an ad about the type.
+  const packBtn = $('#socialPack', root);
+  if (packBtn && packBtn.dataset.busy !== '1') packBtn.textContent = filter.category ? `Social pack: ${filter.category}` : 'Social media pack';
   const value = list.filter((t) => ['available', 'reserved'].includes(t.status)).reduce((s, t) => s + effectivePrice(t) * t.quantity, 0);
   $('#invStories', root).innerHTML = `
       ${can('upload') ? '<a class="story" href="#upload"><div class="ring"><div class="in">📷</div></div>Snap</a>' : ''}
@@ -145,7 +149,7 @@ function wireTop() {
     $('#importCsv', root).onchange = (e) => importCsv(e.target.files[0]);
   }
   if (can('catalog')) {
-    $('#socialPack', root).onclick = (e) => socialPack(listed().toys, e.currentTarget);
+    $('#socialPack', root).onclick = (e) => socialPack(listed().toys, e.currentTarget, { category: filter.category });
     $('#catalogBtn', root).onclick = () => openCatalog(listed().toys);
   }
 }
@@ -384,6 +388,7 @@ async function importCsv(file) {
 // Facebook, Instagram, WhatsApp status and so on; the website shows the
 // plain photos. One zip: 001-name.jpg... plus captions.txt to copy from.
 const PACK_MAX = 60;
+const slugOf = (words) => String(words || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
 function saveBlob(name, blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -393,15 +398,48 @@ function saveBlob(name, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
-async function socialPack(list, button) {
+// What the pack is about: the type picked in the filter, or the one type all
+// the toys share, or none (a mix).
+function packTitle(list, category) {
+  if (category) return category;
+  const types = new Set(list.map((t) => t.category).filter(Boolean));
+  return types.size === 1 && list.every((t) => t.category) ? [...types][0] : '';
+}
+
+// The cover leads every pack: the type as the headline, how many of its toys
+// are in the shop and the lowest price, and the four priciest in photo cards.
+async function packCover(list, title) {
+  const { makeCover, coverFacts } = await import('../studio/cover.js');
+  const facts = coverFacts(list, title, (t) => imageUrl(t.photo_path || t.image_path));
+  const blob = await makeCover(facts);
+  return { data: new Uint8Array(await blob.arrayBuffer()), count: facts.count, low: facts.low };
+}
+
+async function socialPack(list, button, { category = '' } = {}) {
   const ready = list.filter((t) => t.image_path);
   if (!ready.length) return toast('None of these toys has a picture yet.', true);
-  if (ready.length > PACK_MAX && !(await confirmBox(`That is ${ready.length} toys. Download the first ${PACK_MAX}? Use the filters or tick toys to choose.`))) return;
+  if (ready.length > PACK_MAX && !(await confirmBox(`That is ${ready.length} toys. Download the first ${PACK_MAX}? Use the filters or tick toys to choose. The cover counts all ${ready.length}.`))) return;
   const picks = ready.slice(0, PACK_MAX);
   busy(button, true, 'Making pack…');
   try {
     const files = [];
     const captions = [];
+    const title = packTitle(ready, category);
+    // The cover first. If it can't be made (no connection to a photo), the
+    // pack still comes, without it.
+    busy(button, true, 'Making the cover…');
+    try {
+      const cover = await packCover(ready, title);
+      files.push({ name: `000-cover${title ? `-${slugOf(title)}` : ''}.jpg`, data: cover.data });
+      const link = title ? shopLink(new URL('../', location.href).href, { filter: { category: title } }) : new URL('../', location.href).href;
+      captions.push([`000. Cover${title ? `: ${title}` : ''}`,
+        `${title || 'Our toys'} at All Seazons Play. ${cover.count} toy${cover.count === 1 ? '' : 's'} in the shop${cover.low ? `, from ${kwacha(cover.low)}` : ''}.`,
+        'Delivery across Zambia at your cost. Order on WhatsApp 0762 750 240.',
+        `See them all: ${link}`].join('\n'));
+    } catch (e) {
+      console.warn('cover', e);
+      toast('The cover could not be made this time. The toy pictures still come.', true);
+    }
     // Best quality: each picture is drawn fresh from the original photo at
     // 2160 x 2160 (frame, badge and name drawn sharp at that size). Toys with
     // no original kept fall back to the saved 1080 picture.
@@ -418,8 +456,7 @@ async function socialPack(list, button) {
         data = new Uint8Array(await res.arrayBuffer());
       }
       const num = String(i + 1).padStart(3, '0');
-      const slug = t.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
-      files.push({ name: `${num}-${slug || 'toy'}.jpg`, data });
+      files.push({ name: `${num}-${slugOf(t.name) || 'toy'}.jpg`, data });
       const link = new URL(`../#${encodeURIComponent(t.code)}`, location.href).href;
       captions.push([`${num}. ${t.name}${t.tagline ? ` (${t.tagline})` : ''}`,
         `${kwacha(effectivePrice(t))} · ${CONDITIONS[t.condition]}${t.age_range ? ` · ${t.age_range} yrs` : ''}`,
@@ -435,12 +472,12 @@ async function socialPack(list, button) {
       }
       saveBlob('captions.txt', new Blob([text], { type: 'text/plain' }));
       try { await navigator.clipboard.writeText(text); } catch { /* not allowed: captions.txt is saved too */ }
-      toast(`${picks.length} pictures saved. Captions copied.`);
+      toast(`${files.length} pictures saved. Captions copied.`);
       return;
     }
     files.push({ name: 'captions.txt', data: text });
-    saveBlob(`social-media-pack-${new Date().toISOString().slice(0, 10)}.zip`, makeZip(files));
-    toast(`${picks.length} pictures ready to post`);
+    saveBlob(`social-media-pack-${title ? `${slugOf(title)}-` : ''}${new Date().toISOString().slice(0, 10)}.zip`, makeZip(files));
+    toast(`${files.length - 1} pictures ready to post`);
   } catch (e) {
     toast(friendlyError(e), true);
   } finally {
