@@ -229,7 +229,7 @@ function halftone(ctx, cx, cy, reach, color) {
 // size is how big one repeat is in grid units. spots: [x, y, reach, strength].
 const PATTERN_SPOTS = [[1080, 0, 470, 0.24], [0, 640, 340, 0.16]];
 
-function mascotPattern(ctx, tile, { size = 540, spots = PATTERN_SPOTS } = {}) {
+export function mascotPattern(ctx, tile, { size = 540, spots = PATTERN_SPOTS } = {}) {
   if (!tile) return false;
   const k = ctx.getTransform().a || 1;
   const px = Math.round(S * k);
