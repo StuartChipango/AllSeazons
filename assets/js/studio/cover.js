@@ -6,7 +6,7 @@
 // in two corners, the logo untouched, Fredoka and the brand script.
 
 import { loadStudioAssets, renderPage } from './render.js';
-import { loadBitmap, blobPath } from '../frame.js';
+import { loadBitmap, blobPath, guessFocus } from '../frame.js';
 import { effectivePrice, kwacha } from '../lib.js';
 
 const INK = '#231f20';
@@ -79,6 +79,10 @@ export function coverPage({ title, line, theme }) {
 const GOLD = '#f6b400';
 // A little 3D lean per spot (skew across, skew down), so the tiles look
 // turned in the air rather than lying flat.
+// Mixed shapes, like a toy box: the big one a soft square, then a flower,
+// a circle and a star. The big one and the top right one pop out a little.
+const SHAPES = ['square', 'flower', 'circle', 'star'];
+const POP = [0.12, 0, 0.1, 0];
 // Which way each small tile drifted in from (the big one is still).
 const TRAIL = [null, [1, -0.3], [-0.8, 0.7], [-0.9, -0.4]];
 const LEAN = [[-0.05, 0.03], [0.06, -0.025], [-0.04, 0.05], [0.05, 0.035]];
@@ -100,9 +104,101 @@ const unit = (ctx) => Math.hypot(ctx.getTransform().a, ctx.getTransform().b) || 
 // One photo as a thick glazed tile floating above the stage: a soft shadow
 // far below it (height), a slab edge (thickness), the photo set in a white
 // glaze, a gloss sweep and a light rim on top.
-function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail }) {
+// The outline of a tile, centred on 0 with half-size h. Mixed playful shapes
+// like a toy box: a soft star, a circle, a scalloped flower, a squircle.
+function tilePath(ctx, shape, h, grow = 0) {
+  const R = h + grow;
+  ctx.beginPath();
+  if (shape === 'circle') { ctx.arc(0, 0, R, 0, Math.PI * 2); return; }
+  if (shape === 'square') { rrect(ctx, -R, -R, 2 * R, 2 * R, h * 0.26 + grow); return; }
+  // Star and flower: a radius that swells and dips round the middle.
+  const n = shape === 'star' ? 7 : 9;
+  const N = 240;
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * Math.PI * 2 - Math.PI / 2;
+    const wave = 0.5 + 0.5 * Math.cos(n * (t + Math.PI / 2));
+    const rr = shape === 'star' ? R * (0.8 + 0.2 * wave ** 1.4) : R * (0.9 + 0.1 * wave);
+    const x = Math.cos(t) * rr, y = Math.sin(t) * rr;
+    if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+  }
+  ctx.closePath();
+}
+
+// Where the photo sits in a tile: zoomed so the toy's top (from the photo's
+// focus box) rises above the tile's top edge by pop x size, when it can.
+function photoPlace(img, size, pop) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const base = Math.max(size / iw, size / ih);
+  if (!pop) return { s: base, x: -iw * base / 2, y: -ih * base / 2 };
+  const [l, t, r] = guessFocus(img);
+  const z = Math.min(1.7, Math.max(1, (1 + pop) / Math.max(0.3, 1 - t)));
+  const s = base * z;
+  const W = iw * s, H = ih * s;
   const h = size / 2;
-  const r = size * 0.13;
+  let y = -h - pop * size - t * H;
+  y = Math.min(-h, Math.max(h - H, y));
+  let x = -((l + r) / 2) * W;
+  x = Math.min(-h, Math.max(h - W, x));
+  return { s, x, y };
+}
+
+// The toy's own pixels from the upper part of the photo: the wall behind it
+// is read from the photo's top rows, and anything clearly different from it
+// is the toy. Returns a canvas the size of the photo, toy only, soft edged.
+function popLayer(img, k = 1) {
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+  const sc = Math.min(1, 720 / Math.max(iw, ih));
+  const w = Math.round(iw * sc), h = Math.round(ih * sc);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(img, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h);
+  const px = d.data;
+  // Wall colour: the median of the top rows.
+  const rows = Math.max(2, Math.round(h * 0.04));
+  const ch = [[], [], []];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < w; x += 2) { const i = (y * w + x) * 4; ch[0].push(px[i]); ch[1].push(px[i + 1]); ch[2].push(px[i + 2]); }
+  const med = ch.map((a) => a.sort((p, q) => p - q)[a.length >> 1]);
+  const a = new Uint8ClampedArray(w * h);
+  for (let i = 0, j = 0; j < a.length; i += 4, j++) {
+    const dist = Math.hypot(px[i] - med[0], px[i + 1] - med[1], px[i + 2] - med[2]);
+    a[j] = Math.max(0, Math.min(255, (dist - 34) * 6));
+  }
+  // Keep only the toy: drop thin specks by an opening (erode then dilate).
+  const morph = (src, keepMax) => {
+    const out = new Uint8ClampedArray(src.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let m = keepMax ? 0 : 255;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+        const yy = Math.min(h - 1, Math.max(0, y + dy)), xx = Math.min(w - 1, Math.max(0, x + dx));
+        const v = src[yy * w + xx];
+        m = keepMax ? Math.max(m, v) : Math.min(m, v);
+      }
+      out[y * w + x] = m;
+    }
+    return out;
+  };
+  const mask = morph(morph(a, false), true);
+  for (let j = 0; j < mask.length; j++) px[j * 4 + 3] = mask[j];
+  g.putImageData(d, 0, 0);
+  // Soften the edge.
+  const soft = document.createElement('canvas');
+  soft.width = w; soft.height = h;
+  const sg = soft.getContext('2d');
+  sg.filter = 'blur(1.2px)';
+  sg.drawImage(c, 0, 0);
+  return soft;
+}
+
+// One photo as a thick glazed tile floating above the stage: a soft shadow
+// far below it (height), a slab edge (thickness), the photo set in a white
+// glaze, a gloss sweep and a light rim on top. With pop, the toy rises a
+// little out over the tile's top edge.
+function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail, shape = 'square', pop = 0 }) {
+  const h = size / 2;
   const depth = size * 0.07;
   ctx.save();
   ctx.translate(x, y);
@@ -116,18 +212,20 @@ function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail }) {
   ctx.shadowOffsetX = far * k;
   ctx.shadowOffsetY = size * 0.15 * k;
   ctx.fillStyle = '#000000';
-  rrect(ctx, -h * 0.84 - far, -h * 0.8, size * 0.84, size * 0.84, r);
+  ctx.translate(-far, h * 0.04);
+  tilePath(ctx, shape, h * 0.84);
   ctx.fill();
   ctx.restore();
   ctx.rotate(tilt);
   ctx.transform(1, lean[1], lean[0], 1, 0, 0);
-  // Air trail: two faint ghosts behind the small tiles, as if they are
-  // still drifting into place.
   if (trail) {
     for (const [t, a] of [[0.16, 0.10], [0.08, 0.16]]) {
+      ctx.save();
+      ctx.translate(-size * t * trail[0], -size * t * trail[1]);
       ctx.fillStyle = `rgba(255,255,255,${a})`;
-      rrect(ctx, -h - size * t * trail[0], -h - size * t * trail[1], size, size, r);
+      tilePath(ctx, shape, h);
       ctx.fill();
+      ctx.restore();
     }
   }
   // Slab edge: the tile's thickness, shaded darker towards the bottom.
@@ -135,24 +233,22 @@ function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail }) {
   side.addColorStop(0, '#ebe4e8');
   side.addColorStop(1, '#9d929a');
   ctx.fillStyle = side;
-  for (let i = depth; i > 0; i -= depth / 6) { rrect(ctx, -h + i * 0.35, -h + i, size, size, r); ctx.fill(); }
+  for (let i = depth; i > 0; i -= depth / 6) {
+    ctx.save(); ctx.translate(i * 0.35, i); tilePath(ctx, shape, h); ctx.fill(); ctx.restore();
+  }
   // Face.
   ctx.fillStyle = '#ffffff';
-  rrect(ctx, -h, -h, size, size, r);
+  tilePath(ctx, shape, h);
   ctx.fill();
-  // Photo set into the glaze.
   const b = size * 0.05;
+  const place = img ? photoPlace(img, size - 2 * b, pop) : null;
   ctx.save();
-  rrect(ctx, -h + b, -h + b, size - 2 * b, size - 2 * b, r - b * 0.6);
+  tilePath(ctx, shape, h - b);
   ctx.clip();
   if (img) {
-    const iw = img.naturalWidth || img.width;
-    const ih = img.naturalHeight || img.height;
-    const s = Math.max((size - 2 * b) / iw, (size - 2 * b) / ih);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, -iw * s / 2, -ih * s / 2, iw * s, ih * s);
+    ctx.drawImage(img, place.x, place.y, (img.naturalWidth || img.width) * place.s, (img.naturalHeight || img.height) * place.s);
   }
-  // Inner shade where the photo sits under the glaze.
   const inner = ctx.createLinearGradient(0, -h, 0, h);
   inner.addColorStop(0, 'rgba(35,31,32,.10)');
   inner.addColorStop(0.12, 'rgba(35,31,32,0)');
@@ -161,10 +257,9 @@ function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail }) {
   ctx.fillStyle = inner;
   ctx.fillRect(-h, -h, size, size);
   ctx.restore();
-  // Gloss over the whole face: a bright sweep from the top left, a thin
-  // glare stripe, and a soft shade at the bottom right.
+  // Gloss.
   ctx.save();
-  rrect(ctx, -h, -h, size, size, r);
+  tilePath(ctx, shape, h);
   ctx.clip();
   const gloss = ctx.createLinearGradient(-h, -h, h, h);
   gloss.addColorStop(0, 'rgba(255,255,255,.55)');
@@ -182,14 +277,33 @@ function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail }) {
   ctx.moveTo(h * 0.26, -h - 2); ctx.lineTo(h * 0.36, -h - 2); ctx.lineTo(-h - 2, h * 0.36); ctx.lineTo(-h - 2, h * 0.26);
   ctx.closePath(); ctx.fill();
   ctx.restore();
-  // Light rim on the top and left edges.
+  // Light rim.
   const rim = ctx.createLinearGradient(-h, -h, h * 0.4, h * 0.4);
   rim.addColorStop(0, 'rgba(255,255,255,1)');
   rim.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.strokeStyle = rim;
   ctx.lineWidth = size * 0.012;
-  rrect(ctx, -h + size * 0.006, -h + size * 0.006, size - size * 0.012, size - size * 0.012, r);
+  tilePath(ctx, shape, h - size * 0.006);
   ctx.stroke();
+  // The toy popping out: its own pixels, only outside the tile and only in
+  // the upper part, with a soft shadow on the tile edge below it.
+  if (img && pop) {
+    try {
+      const layer = popLayer(img);
+      const iw = (img.naturalWidth || img.width) * place.s;
+      const ih = (img.naturalHeight || img.height) * place.s;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-h * 1.6, -h * 1.8, size * 1.6, h * 1.25);
+      tilePath(ctx, shape, h - b * 0.5);
+      ctx.clip('evenodd');
+      ctx.shadowColor = 'rgba(35,31,32,.35)';
+      ctx.shadowBlur = size * 0.03 * k;
+      ctx.shadowOffsetY = size * 0.015 * k;
+      ctx.drawImage(layer, place.x, place.y, iw, ih);
+      ctx.restore();
+    } catch { /* a photo that can't be read just stays inside its tile */ }
+  }
   if (flare) lensFlare(ctx, h * 0.66, -h * 0.74, size * flare);
   ctx.restore();
 }
@@ -265,7 +379,7 @@ export function drawTiles(ctx, { cards = [], from }) {
   const spots = SPOTS[list.length] || [];
   const order = spots.map((p, i) => ({ p, c: list[i], i })).reverse();
   for (const { p: [x, y, size, tilt, tx, ty], c, i } of order) {
-    glazedTile(ctx, c.img, { x, y, size, tilt, lean: LEAN[i], flare: i === 0 ? 1 : i === 2 ? 0.7 : 0, trail: TRAIL[i] });
+    glazedTile(ctx, c.img, { x, y, size, tilt, lean: LEAN[i], flare: i === 0 ? 1 : i === 2 ? 0.7 : 0, trail: TRAIL[i], shape: SHAPES[i], pop: POP[i] });
     if (c.price) blobTag(ctx, { x: x + size * tx * 0.95, y: y + size * ty * 0.9, k: size > 300 ? 0.72 : 0.6, tilt: tilt * 0.6 - 0.07, words: c.price });
   }
   if (from) blobTag(ctx, { x: 196, y: 650, k: 1.5, tilt: -0.1, top: 'from', words: from });
