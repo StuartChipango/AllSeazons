@@ -132,6 +132,9 @@ function photoPlace(img, size, pop) {
   const base = Math.max(size / iw, size / ih);
   if (!pop) return { s: base, x: -iw * base / 2, y: -ih * base / 2 };
   const [l, t, r] = guessFocus(img);
+  // A toy that already touches the photo's top has no wall above it to rise
+  // into, so it stays inside its tile.
+  if (t < 0.06) return { s: base, x: -iw * base / 2, y: -ih * base / 2 };
   const z = Math.min(1.7, Math.max(1, (1 + pop) / Math.max(0.3, 1 - t)));
   const s = base * z;
   const W = iw * s, H = ih * s;
@@ -140,13 +143,13 @@ function photoPlace(img, size, pop) {
   y = Math.min(-h, Math.max(h - H, y));
   let x = -((l + r) / 2) * W;
   x = Math.min(-h, Math.max(h - W, x));
-  return { s, x, y };
+  return { s, x, y, pop: true, l, r };
 }
 
 // The toy's own pixels from the upper part of the photo: the wall behind it
 // is read from the photo's top rows, and anything clearly different from it
 // is the toy. Returns a canvas the size of the photo, toy only, soft edged.
-function popLayer(img, k = 1) {
+function popLayer(img, { row, left, right }) {
   const iw = img.naturalWidth || img.width;
   const ih = img.naturalHeight || img.height;
   const sc = Math.min(1, 720 / Math.max(iw, ih));
@@ -165,7 +168,7 @@ function popLayer(img, k = 1) {
   const a = new Uint8ClampedArray(w * h);
   for (let i = 0, j = 0; j < a.length; i += 4, j++) {
     const dist = Math.hypot(px[i] - med[0], px[i + 1] - med[1], px[i + 2] - med[2]);
-    a[j] = Math.max(0, Math.min(255, (dist - 34) * 6));
+    a[j] = Math.max(0, Math.min(255, (dist - 40) * 6));
   }
   // Keep only the toy: drop thin specks by an opening (erode then dilate).
   const morph = (src, keepMax) => {
@@ -182,7 +185,25 @@ function popLayer(img, k = 1) {
     return out;
   };
   const mask = morph(morph(a, false), true);
-  for (let j = 0; j < mask.length; j++) px[j * 4 + 3] = mask[j];
+  // Keep only what is joined to the toy inside the tile: start from the
+  // toy's pixels on the tile's top edge and grow upwards through toy pixels,
+  // within the toy's own width. Anything else on the wall stays hidden.
+  const seed = Math.max(1, Math.min(h - 2, Math.round(row * h)));
+  const c0 = Math.max(0, Math.floor(left * w)), c1 = Math.min(w - 1, Math.ceil(right * w));
+  const keep = new Uint8Array(w * h);
+  const stack = [];
+  for (let y = seed; y < Math.min(h, seed + 6); y++) for (let x = c0; x <= c1; x++) { const j = y * w + x; if (mask[j] > 150) { keep[j] = 1; stack.push(j); } }
+  while (stack.length) {
+    const j = stack.pop();
+    const x = j % w, y = (j / w) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, -1], [0, 1]]) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < c0 || xx > c1 || yy < 0 || yy > seed + 6) continue;
+      const q = yy * w + xx;
+      if (!keep[q] && mask[q] > 80) { keep[q] = 1; stack.push(q); }
+    }
+  }
+  for (let j = 0; j < mask.length; j++) px[j * 4 + 3] = keep[j] ? mask[j] : 0;
   g.putImageData(d, 0, 0);
   // Soften the edge.
   const soft = document.createElement('canvas');
@@ -287,11 +308,11 @@ function glazedTile(ctx, img, { x, y, size, tilt, lean, flare, trail, shape = 's
   ctx.stroke();
   // The toy popping out: its own pixels, only outside the tile and only in
   // the upper part, with a soft shadow on the tile edge below it.
-  if (img && pop) {
+  if (img && place.pop) {
     try {
-      const layer = popLayer(img);
       const iw = (img.naturalWidth || img.width) * place.s;
       const ih = (img.naturalHeight || img.height) * place.s;
+      const layer = popLayer(img, { row: (-h + b - place.y) / ih, left: place.l - 0.02, right: place.r + 0.02 });
       ctx.save();
       tilePath(ctx, shape, h - b * 0.5); // starts the path
       ctx.rect(-h * 1.6, -h * 1.8, size * 1.6, h * 1.25);
