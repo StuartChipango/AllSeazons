@@ -114,6 +114,11 @@ alter table public.settings add column if not exists hero_title text;
 alter table public.settings add column if not exists google_review_url text check (google_review_url ~ '^https://');
 alter table public.settings add column if not exists facebook_review_url text check (facebook_review_url ~ '^https://');
 update public.settings set facebook_review_url = 'https://www.facebook.com/allseazons.play.store/reviews' where id = 1 and facebook_review_url is null;
+-- A rough Yango fee from the shop, shown in the basket ("about K60 to K120").
+-- Empty until staff set it in Settings, so the shop never shows a made-up price.
+alter table public.settings add column if not exists yango_from int check (yango_from is null or yango_from >= 0);
+alter table public.settings add column if not exists yango_to int check (yango_to is null or yango_to >= 0);
+
 -- Shop hours: holds on website orders count only open time (see shop-hours.sql).
 alter table public.settings add column if not exists open_days int[] not null default '{1,2,3,4,5,6}';
 alter table public.settings add column if not exists open_from time not null default '08:00';
@@ -582,8 +587,10 @@ begin
   if length(v_name) < 2 then
     raise exception 'Please enter your name.' using errcode = 'P0001', hint = 'name';
   end if;
-  if length(regexp_replace(v_phone, '\D', '', 'g')) < 9 then
-    raise exception 'Please enter a valid phone number.' using errcode = 'P0001', hint = 'phone';
+  -- The WhatsApp number is optional: the order is sent from the parent's
+  -- own WhatsApp, so staff see the number there (basket fix, Dec 2026).
+  if v_phone <> '' and length(regexp_replace(v_phone, '\D', '', 'g')) < 9 then
+    raise exception 'Please check your WhatsApp number, or leave it empty.' using errcode = 'P0001', hint = 'phone';
   end if;
   if jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'Your cart is empty.' using errcode = 'P0001', hint = 'cart';
@@ -592,7 +599,7 @@ begin
     raise exception 'That is a lot of toys! Please message us on WhatsApp for orders over 40 items.'
       using errcode = 'P0001', hint = 'cart';
   end if;
-  if (select count(*) from public.orders where phone = v_phone and status = 'held') >= 3 then
+  if v_phone <> '' and (select count(*) from public.orders where phone = v_phone and status = 'held') >= 3 then
     raise exception 'You already have 3 orders waiting. Please finish those with us on WhatsApp first.'
       using errcode = 'P0001', hint = 'limit';
   end if;
@@ -617,7 +624,7 @@ begin
 
   insert into public.orders (customer_name, phone, location, town, courier, delivery_method,
                              address, note, hold_until)
-  values (v_name, v_phone, v_location,
+  values (v_name, nullif(v_phone, ''), v_location,
           case when v_location = 'lusaka' then 'Lusaka' else v_town.name end,
           v_town.courier, v_method, v_address, v_note,
           public.hold_end(now(), s.hold_minutes))

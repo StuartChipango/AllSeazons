@@ -2,6 +2,7 @@ import { supabase, imageUrl, friendlyError, configured } from './db.js';
 import {
   esc, kwacha, effectivePrice, isSpecial, isNewStock, toyPromo, promoFace, courierEstimate, waLink, orderMessage,
   CONDITIONS, AGES, PAYMENTS, holdLabel, holdEnd, isShopOpen, nextOpenLabel, phoneSpaced, storagePolicy, waitsAtShop, upsellPicks, shopLink, readShopLink,
+  similarToys, yangoRange, hoursLabel, SHOP,
 } from './lib.js';
 import { track } from './track.js';
 import { scoreToy, searchToys, wireSearchBox } from './search.js';
@@ -655,11 +656,10 @@ function openToy(t) {
       <div class="toy-actions">
         ${sold || hold ? '' : inCart(t.id)
           ? `<p class="in-order">✓ This toy is in my order</p>
-             <button class="btn wa block big" data-finish>Finish my order →</button>`
+             <div class="two-btn"><button type="button" class="btn ghost block" data-keep>Keep shopping</button><button class="btn wa block" data-finish>Finish order →</button></div>`
           : `<button class="btn buy block big" data-add="${t.id}">${PLUS} Buy this toy</button>`}
         <a class="btn ghost block ask" href="${esc(askLink(t))}" target="_blank" rel="noopener">💬 Ask us about this toy</a>
         ${sold ? '' : `<button type="button" class="btn ghost block" data-share="${esc(t.code)}">📤 Share this toy</button>`}
-        <button type="button" class="btn ghost block" data-close>← Back to all toys</button>
       </div>
       <div class="tags">
         <span class="tag ${t.audience}">${esc(FOR_WHO[t.audience] || FOR_WHO.neutral)}</span>
@@ -673,17 +673,41 @@ function openToy(t) {
       ${babySafetyHtml(t)}
       ${t.description ? `<p>${esc(t.description)}</p>` : ''}
       <p class="meta" style="color:var(--muted);font-size:13px">Toy code ${esc(t.code)}</p>
+      ${similarHtml(t)}
+      <button type="button" class="btn ghost block keep-big" data-keep>← Keep shopping</button>
     </div>`;
   const slides = $('#toyBody .slides');
   document.querySelectorAll('#toyBody [data-goto]').forEach((b) => b.onclick = () => {
     const target = slides.querySelector(`[data-slide="${b.dataset.goto}"]`);
     slides.scrollTo({ left: target.offsetLeft - slides.offsetLeft, behavior: 'smooth' });
   });
+  if (state.openId !== t.id) $('#toyDialog').scrollTop = 0;
+  state.openId = t.id;
+  requestAnimationFrame(updateArrows);
   if (location.hash !== '#' + t.code) history.replaceState(null, '', '#' + t.code);
   if (!$('#toyDialog').open) {
     $('#toyDialog').showModal();
     track('toy', { toy_code: t.code });
   }
+}
+
+// "More like this": a sideways row of toys like this one, under its details.
+// Tap a picture to see that toy here; tap Add to put it in the order.
+function similarHtml(t) {
+  const picks = similarToys(state.toys, t, 10);
+  if (!picks.length) return '';
+  const sold = t.status === 'sold';
+  return `<section class="upsell similar" aria-label="More like this">
+    <h3>${sold ? 'Toys like this one' : 'More like this'}</h3>
+    <div class="slider"><div class="up-row" id="likeRow">${picks.map((x) => `
+      <div class="up-card for-${esc(x.audience || 'neutral')}">
+        <button type="button" class="up-pic" data-like="${x.id}" aria-label="See ${esc(x.name)}"><img src="${esc(thumbUrl(x))}" alt="" loading="lazy" width="96" height="96"></button>
+        <div class="up-name">${esc(x.name)}</div>
+        <div class="up-price">${kwacha(effectivePrice(x))}</div>
+        ${inCart(x.id) ? '<span class="up-in">✓ In order</span>' : `<button type="button" class="up-add" data-add="${x.id}" aria-label="Add ${esc(x.name)} to my order">${PLUS} Add</button>`}
+      </div>`).join('')}</div>
+      <button type="button" class="slide-arrow" data-scroller="likeRow" aria-label="More toys like this" hidden>›</button></div>
+  </section>`;
 }
 
 function openFromHash() {
@@ -806,7 +830,7 @@ function renderCart() {
           ${courierLater ? '<p class="pay-ref">We tell you the courier fee on WhatsApp once your toys are packed.</p>' : ''}
           <p class="pay-rule">Your toys leave the shop once the full payment is in.</p>
         </section>
-        ${waitsAtShop(o.order.delivery_method) ? `<p class="policy-note">${esc(storagePolicy())}</p>` : ''}
+        ${waitsAtShop(o.order.delivery_method) ? `<p class="pay-ref">${esc(storagePolicy(true))}</p>` : ''}
         <img class="mascot" src="assets/img/mascots/spri.webp" alt="" width="80" height="95" loading="lazy" decoding="async">
         <button class="btn ghost block" id="keepShopping">Keep shopping</button>
       </div>`;
@@ -837,6 +861,7 @@ function renderCart() {
   const s = state.settings;
   const how = c.location === 'out_of_town' ? 'courier' : c.delivery_method;
   const town = state.towns.find((x) => String(x.id) === String(c.town_id));
+  const yango = yangoRange(s);
   const pays = Object.entries(PAYMENTS).filter(([k]) => k !== 'cash' || how === 'pickup');
   if (!pays.some(([k]) => k === c.payment)) c.payment = 'mtn';
   body.innerHTML = `
@@ -847,17 +872,17 @@ function renderCart() {
       ${upsellHtml()}
       <div class="two-col">
         <label class="field"><span>Your name</span><input type="text" name="name" autocomplete="name" required value="${esc(c.name || '')}"></label>
-        <label class="field"><span>WhatsApp number</span><input type="tel" name="phone" autocomplete="tel" inputmode="tel" placeholder="0977 123 456" required value="${esc(c.phone || '')}"></label>
+        <label class="field"><span>WhatsApp number <small>(optional)</small></span><input type="tel" name="phone" autocomplete="tel" inputmode="tel" placeholder="0977 123 456" value="${esc(c.phone || '')}"><small>We see it when you send.</small></label>
       </div>
       <div class="field"><span>How do you want to get your toys?</span>
         <div class="seg three">
           <button type="button" class="opt" data-set="how" data-value="pickup" aria-pressed="${how === 'pickup'}">Pickup<small>Free</small></button>
-          <button type="button" class="opt" data-set="how" data-value="yango" aria-pressed="${how === 'yango'}">Lusaka delivery<small>Yango</small></button>
+          <button type="button" class="opt" data-set="how" data-value="yango" aria-pressed="${how === 'yango'}">Lusaka delivery<small>${yango ? `Yango, about ${esc(yango)}` : 'Yango'}</small></button>
           <button type="button" class="opt" data-set="how" data-value="courier" aria-pressed="${how === 'courier'}">Out of town<small>Courier</small></button>
         </div>
       </div>
-      ${how === 'pickup' && s.pickup_note ? `<p class="fee-note">${esc(s.pickup_note)}</p>` : ''}
-      ${how === 'yango' ? `${s.yango_note ? `<p class="fee-note">${esc(s.yango_note)}</p>` : ''}<label class="field"><span>Delivery address</span><input type="text" name="address" autocomplete="street-address" placeholder="House number, street, area, landmark" required value="${esc(c.address || '')}"></label>` : ''}
+      ${how === 'pickup' ? shopCardHtml(s) : ''}
+      ${how === 'yango' ? `<p class="fee-note">${yango ? `Yango from our shop usually costs about <strong>${esc(yango)}</strong> in Lusaka. ` : ''}${esc(s.yango_note || '')}</p><label class="field"><span>Delivery address</span><input type="text" name="address" autocomplete="street-address" placeholder="House number, street, area, landmark" required value="${esc(c.address || '')}"></label>` : ''}
       ${how === 'courier' ? `
         <label class="field"><span>Your town</span>
           <select name="town_id" required>
@@ -877,10 +902,9 @@ function renderCart() {
       </details>
       <div class="totals">
         <div><span>Toys</span><span>${kwacha(t.subtotal)}</span></div>
-        <div><span>Delivery</span><span>${how === 'pickup' ? 'Free' : how === 'yango' ? 'Paid to driver' : t.estimate !== null && town ? `About ${kwacha(t.estimate)}, confirmed later` : 'To confirm'}</span></div>
+        <div><span>Delivery</span><span>${how === 'pickup' ? 'Free' : how === 'yango' ? (yango ? `About ${esc(yango)}, paid to driver` : 'Paid to driver') : t.estimate !== null && town ? `About ${kwacha(t.estimate)}, confirmed later` : 'To confirm'}</span></div>
         <div class="grand"><span>Total</span><span>${kwacha(t.total)}${how === 'courier' ? ' + delivery' : ''}</span></div>
       </div>
-      ${waitsAtShop(how) ? `<p class="policy-note"><b>⏱ Collection rule</b> ${esc(storagePolicy())}</p>` : ''}
       <p class="error-text" id="checkoutError" role="alert"></p>
       <div class="send-bar">
         <button class="btn wa block big" type="submit" id="placeOrder" ${state.busy ? 'disabled' : ''}>
@@ -893,6 +917,17 @@ function renderCart() {
       </div>
     </form>`;
   requestAnimationFrame(updateArrows);
+}
+
+// Pickup: where the shop is and when it is open, with directions.
+function shopCardHtml(s) {
+  return `<div class="shop-card">
+    <img src="assets/img/mascots/spri.webp" alt="" width="44" height="52" loading="lazy" decoding="async">
+    <div><b>Collect from our shop</b>
+      <span>${esc(SHOP.address)}</span>
+      <span>${esc(hoursLabel(s))}</span>
+      <a href="${esc(SHOP.maps)}" target="_blank" rel="noopener">Get directions</a></div>
+  </div>`;
 }
 
 function readForm() {
@@ -914,7 +949,8 @@ async function placeOrder() {
     if (field) $(`#checkout [name="${field}"]`)?.focus();
   };
   if ((c.name || '').length < 2) return fail('Please enter your name.', 'name');
-  if ((c.phone || '').replace(/\D/g, '').length < 9) return fail('Please enter your WhatsApp number.', 'phone');
+  const digits = (c.phone || '').replace(/\D/g, '').length;
+  if (digits && digits < 9) return fail('Please check your WhatsApp number, or leave it empty.', 'phone');
   if (c.location === 'lusaka' && c.delivery_method === 'yango' && !c.address) return fail('Please enter your delivery address.', 'address');
   if (c.location === 'out_of_town' && !c.town_id) return fail('Please choose your town.', 'town_id');
 
@@ -1067,6 +1103,14 @@ document.addEventListener('click', (e) => {
     render();
   } else if (el.dataset.add) {
     addToCart(el.dataset.add);
+  } else if (el.dataset.like) {
+    const t = findToy(el.dataset.like);
+    if (t) {
+      track('toy', { toy_code: t.code });
+      openToy(t);
+    }
+  } else if (el.dataset.keep !== undefined) {
+    $('#toyDialog').close();
   } else if (el.dataset.open) {
     const t = findToy(el.dataset.open);
     if (t) openToy(t);
@@ -1150,6 +1194,7 @@ function trackSearch(text) {
 }
 
 $('#toyDialog').addEventListener('close', () => {
+  state.openId = null;
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 });
 for (const d of document.querySelectorAll('dialog')) {

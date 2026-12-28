@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  kwacha, waNumber, waLink, waChatLink, parcelSize, courierFee, courierEstimate, orderMessage, priceBands, parseCsv, toCsv,
+  kwacha, waNumber, waLink, waChatLink, parcelSize, courierFee, courierEstimate, orderMessage, priceBands, similarToys, yangoRange, hoursLabel, parseCsv, toCsv,
   legacyRowToToy, nameFromFile, effectivePrice, isSpecial, deliveryLine, packLabels, labelKey, parseFocus,
   storagePolicy, upsellPicks, promoPrice, toyPromo, promoFace,
 } from '../assets/js/lib.js';
@@ -89,6 +89,29 @@ test('delivery wording for each method', () => {
   assert.doesNotMatch(deliveryLine({ ...order, delivery_fee: null, parcel_size: null }), /null/);
   const m = orderMessage({ ...order, delivery_fee: null, total: 220 }, '');
   assert.match(m, /TOTAL TO PAY:\* K220 \+ courier fee/);
+});
+
+test('a WhatsApp order with no phone number leaves the Phone line out', () => {
+  assert.doesNotMatch(orderMessage({ ...order, phone: null }, ''), /Phone:/);
+  assert.match(orderMessage({ ...order, delivery_method: 'yango', location: 'lusaka' }, ''), /\*Collection rule:\* _After you pay/);
+});
+
+test('More like this: same type and age first, never the toy itself or toys not on sale', () => {
+  const toy = (id, category, age_range, price, extra = {}) => ({ id, category, age_range, price, audience: 'boys', status: 'available', ...extra });
+  const me = toy('me', 'Cars', '3-5', 100);
+  const toys = [me, toy('a', 'Cars', '3-5', 90), toy('b', 'Cars', '9+', 100), toy('c', 'Dolls', '3-5', 100, { audience: 'girls' }),
+    toy('d', 'Cars', '3-5', 80, { status: 'sold' }), toy('e', 'Puzzles', '0-2', 20, { audience: 'girls' })];
+  assert.deepEqual(similarToys(toys, me).map((t) => t.id), ['a', 'b', 'c']);
+  assert.deepEqual(similarToys(toys, me, 1).map((t) => t.id), ['a']);
+  assert.deepEqual(similarToys(toys, null), []);
+});
+
+test('rough Yango fee and shop hours wording', () => {
+  assert.equal(yangoRange({}), '');
+  assert.equal(yangoRange({ yango_from: 60, yango_to: 150 }), 'K60 to K150');
+  assert.equal(yangoRange({ yango_from: 80 }), 'K80');
+  assert.equal(hoursLabel({}), 'Monday to Saturday, 8:00 to 18:00 · Closed on Sunday');
+  assert.equal(hoursLabel({ open_days: [1, 2, 3, 4, 5, 6, 7], open_from: '09:00', open_to: '17:30' }), 'Monday to Sunday, 9:00 to 17:30');
 });
 
 test('price bands for the shop filter', () => {

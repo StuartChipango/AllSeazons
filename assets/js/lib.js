@@ -53,6 +53,45 @@ export function upsellPicks(toys, cartIds, limit = 8) {
     .map((x) => x.t);
 }
 
+// "More like this" on a toy's page: toys of the same type first, then the
+// same age, the same boy/girl, and a price close to this one. Only toys on
+// sale now, never the toy itself.
+export function similarToys(toys, toy, limit = 10) {
+  if (!toy) return [];
+  const price = effectivePrice(toy);
+  const near = (t) => {
+    const p = effectivePrice(t);
+    return price > 0 && p >= price * 0.5 && p <= price * 1.6;
+  };
+  const score = (t) => (toy.category && t.category === toy.category ? 4 : 0)
+    + (toy.age_range && t.age_range === toy.age_range ? 3 : 0)
+    + (t.audience === toy.audience ? 2 : t.audience === 'neutral' || toy.audience === 'neutral' ? 1 : 0)
+    + (near(t) ? 1 : 0);
+  return toys
+    .filter((t) => t.status === 'available' && t.id !== toy.id)
+    .map((t) => ({ t, s: score(t) }))
+    .filter((x) => x.s >= 3)
+    .sort((a, b) => b.s - a.s || Math.abs(effectivePrice(a.t) - price) - Math.abs(effectivePrice(b.t) - price))
+    .slice(0, limit)
+    .map((x) => x.t);
+}
+
+// The shop itself, shown in the basket for pickup.
+export const SHOP = {
+  address: '19/23 Lilayi Road, Lilayi, Lusaka',
+  maps: 'https://www.google.com/maps/search/?api=1&query=All%20Seazons%20Play%2C%2019%2F23%20Lilayi%20Road%2C%20Lusaka',
+};
+
+// A rough Yango fee from the shop, set by staff in Settings ("K60 to K120").
+// Empty when staff have not set it, so the shop never shows a made-up price.
+export function yangoRange(settings = {}) {
+  const lo = Number(settings.yango_from) || 0;
+  const hi = Number(settings.yango_to) || 0;
+  if (!lo && !hi) return '';
+  if (lo && hi && hi > lo) return `${kwacha(lo)} to ${kwacha(hi)}`;
+  return `${kwacha(lo || hi)}`;
+}
+
 // Courier parcels are sent out; pickup and Yango orders wait at the shop.
 export const waitsAtShop = (method) => method !== 'courier';
 
@@ -245,6 +284,21 @@ export function nextOpenLabel(settings = {}, at = Date.now()) {
   return '';
 }
 
+// "Monday to Saturday, 8:00 to 18:00 · Closed on Sunday", from the shop hours.
+const DAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+export function hoursLabel(settings = {}) {
+  const h = shopHours(settings);
+  const t = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+  const days = [...new Set(h.days)].filter((d) => d >= 1 && d <= 7).sort((a, b) => a - b);
+  if (!days.length) return '';
+  const run = days.every((d, i) => i === 0 || d === days[i - 1] + 1);
+  const when = days.length === 1 ? DAY_NAMES[days[0]]
+    : run ? `${DAY_NAMES[days[0]]} to ${DAY_NAMES[days[days.length - 1]]}`
+      : days.map((d) => DAY_NAMES[d]).join(', ');
+  const closed = [1, 2, 3, 4, 5, 6, 7].filter((d) => !days.includes(d)).map((d) => DAY_NAMES[d]);
+  return `${when}, ${t(h.from)} to ${t(h.to)}${closed.length ? ` · Closed on ${closed.join(' and ')}` : ''}`;
+}
+
 // Phone number written the easy way to read: 0762 750 240.
 export const phoneSpaced = (n) => String(n || '').replace(/^(\d{4})(\d{3})(\d{3})$/, '$1 $2 $3');
 
@@ -267,7 +321,7 @@ export function orderMessage(order, picturesUrl) {
   lines.push(`*TOTAL TO PAY:* ${kwacha(order.total)}${pending ? ' + courier fee' : ''}`);
   lines.push('');
   lines.push(`*Name:* ${order.customer_name}`);
-  lines.push(`*Phone:* ${order.phone}`);
+  if (order.phone) lines.push(`*Phone:* ${order.phone}`);
   lines.push(`*Location:* ${order.location === 'lusaka' ? 'Lusaka' : `Out of town - ${order.town}`}`);
   lines.push(`*Delivery method:* ${METHOD_LABEL[order.delivery_method] || order.delivery_method}${order.courier ? ` (${order.courier})` : ''}`);
   if (order.address) lines.push(`*Address:* ${order.address}`);
@@ -280,7 +334,7 @@ export function orderMessage(order, picturesUrl) {
   if (order.hold_until) lines.push(`(Held for me until ${holdLabel(order.hold_until)})`);
   if (waitsAtShop(order.delivery_method)) {
     lines.push('');
-    lines.push(`_${storagePolicy()}_`);
+    lines.push(`*Collection rule:* _${storagePolicy()}_`);
   }
   return lines.join('\n');
 }

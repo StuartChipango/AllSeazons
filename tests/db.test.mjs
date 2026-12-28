@@ -162,7 +162,12 @@ test('checkout validates the customer details', async () => {
   const t = await addToy();
   const c = () => ({ ...lusakaPickup, phone: freshPhone() });
   await assert.rejects(place([{ toy_id: t.id }], { ...c(), name: '' }), /your name/);
-  await assert.rejects(place([{ toy_id: t.id }], { ...c(), phone: '12' }), /phone/);
+  await assert.rejects(place([{ toy_id: t.id }], { ...c(), phone: '12' }), /WhatsApp number/);
+  // The WhatsApp number is optional: the order comes from their own WhatsApp.
+  const t2 = await addToy();
+  const noPhone = await place([{ toy_id: t2.id }], { ...c(), phone: '' });
+  assert.equal(noPhone.phone, null);
+  assert.equal((await toy(t2.id)).status, 'reserved');
   await assert.rejects(place([{ toy_id: t.id }], { ...c(), delivery_method: 'yango' }), /address/);
   await assert.rejects(place([{ toy_id: t.id }], { ...c(), location: 'out_of_town' }), /town/);
   await assert.rejects(place([], c()), /cart is empty/);

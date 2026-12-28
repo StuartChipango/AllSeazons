@@ -217,7 +217,12 @@ function render(towns, staff, activity) {
           <label class="field"><span>Google review link</span><input type="url" name="google_review_url" value="${esc(s.google_review_url || '')}" placeholder="https://g.page/r/…/review"><small>Every receipt links to it as allseazons.shop/g</small></label>
           <label class="field"><span>Facebook review link</span><input type="url" name="facebook_review_url" value="${esc(s.facebook_review_url || '')}" placeholder="https://www.facebook.com/…/reviews"><small>Every receipt links to it as allseazons.shop/f</small></label>
         </div>` : ''}
-        <label class="field"><span>Pickup note (Lusaka)</span><input type="text" name="pickup_note" value="${esc(s.pickup_note)}"></label>
+        <input type="hidden" name="pickup_note" value="${esc(s.pickup_note || '')}">
+        ${'yango_from' in s ? `
+        <div class="form-grid">
+          <label class="field"><span>Yango usually from (K)</span><input type="number" name="yango_from" min="0" value="${s.yango_from ?? ''}" placeholder="e.g. 60"></label>
+          <label class="field"><span>Yango usually up to (K)</span><input type="number" name="yango_to" min="0" value="${s.yango_to ?? ''}" placeholder="e.g. 150"><small>Shown in the basket as "about K… to K…". Leave both empty to hide it.</small></label>
+        </div>` : ''}
         <label class="field"><span>Yango note</span><input type="text" name="yango_note" value="${esc(s.yango_note)}"></label>
         <label class="field"><span>Courier note (out of town)</span><input type="text" name="courier_note" value="${esc(s.courier_note)}"></label>
         <div class="row-actions"><button class="btn" type="submit">Save shop settings</button></div>
@@ -279,9 +284,11 @@ function wire() {
       weekly_goal: parseInt(f.weekly_goal, 10) || 0, packaging_fee: Math.max(0, parseInt(f.packaging_fee, 10) || 0), announcement: f.announcement.trim() || null,
       ...('hero_title' in f ? { hero_title: f.hero_title.trim() || null } : {}),
       ...('google_review_url' in f ? { google_review_url: f.google_review_url.trim() || null, facebook_review_url: f.facebook_review_url.trim() || null } : {}),
+      ...('yango_from' in f ? { yango_from: parseInt(f.yango_from, 10) >= 0 ? parseInt(f.yango_from, 10) : null, yango_to: parseInt(f.yango_to, 10) >= 0 ? parseInt(f.yango_to, 10) : null } : {}),
       pickup_note: f.pickup_note.trim(), yango_note: f.yango_note.trim(), courier_note: f.courier_note.trim(),
       updated_at: new Date().toISOString(),
     };
+    if (rec.yango_from != null && rec.yango_to != null && rec.yango_to < rec.yango_from) return toast('Yango "up to" must be more than "from".', true);
     if (rec.large_from <= rec.medium_from) return toast('Large parcels must start above medium.', true);
     if ([rec.google_review_url, rec.facebook_review_url].some((u) => u && !/^https:\/\//.test(u))) return toast('Review links must start with https://', true);
     busy(e.submitter, true);
