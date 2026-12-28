@@ -123,7 +123,7 @@ function orderCard(o) {
           <div>${esc(it.name)}${it.qty > 1 ? ' ×' + it.qty : ''}</div><div style="color:var(--muted)">${esc(CONDITIONS[it.condition] || '')} · ${kwacha(it.price * it.qty)}</div></div>`).join('')}
       </div>
       <div class="money">
-        <span>Toys ${kwacha(o.subtotal)} <small>(sale)</small></span>
+        <span>Toys ${kwacha(o.subtotal)} <small>(sale${o.discount ? `, after ${kwacha(o.discount)} off${o.discount_code ? ' with ' + esc(o.discount_code) : ''}` : ''})</small></span>
         <span>Delivery ${feeUnknown ? '<b class="warn-text">not set</b>' : o.delivery_fee ? `${kwacha(o.delivery_fee)} <small>(to courier)</small>` : o.delivery_method === 'yango' ? 'paid to driver' : 'free'}</span>
         <strong>Customer pays ${kwacha(o.total)}${feeUnknown ? ' + courier' : ''}</strong>
       </div>

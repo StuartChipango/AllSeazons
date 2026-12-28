@@ -4,6 +4,13 @@
   padding: 8px 16px; font-size: 14px; font-weight: 700;
 }
 
+.code-bar {
+  background: var(--pink); color: var(--ink); text-align: center;
+  padding: 9px 16px; font: 700 16px var(--display); border-bottom: 2.5px solid var(--ink);
+}
+.code-bar small { display: block; font: 600 13px var(--body, inherit); }
+.totals .off { color: #1f7a4d; }
+
 .top {
   position: sticky; top: 0; z-index: 20;
   display: flex; align-items: center; gap: 10px;

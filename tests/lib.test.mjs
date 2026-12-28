@@ -224,7 +224,7 @@ test('shop links: a toy type and a catalog round-trip through the link', async (
   const typeLink = shopLink(base, { filter: { category: 'Learning Toys', who: 'girl', age: '3-5', budget: 100, condition: 'new', q: 'ignored' } });
   assert.equal(typeLink, 'https://allseazons.shop/?cat=Learning+Toys&who=girl&age=3-5&upto=100&cond=new');
   assert.deepEqual(readShopLink(new URL(typeLink).search), {
-    filter: { category: 'Learning Toys', who: 'girl', age: '3-5', budget: 100, condition: 'new' }, catalog: null,
+    filter: { category: 'Learning Toys', who: 'girl', age: '3-5', budget: 100, condition: 'new' }, catalog: null, discount: '',
   });
   assert.equal(shopLink(base, { filter: {} }), 'https://allseazons.shop/');
 
@@ -235,7 +235,9 @@ test('shop links: a toy type and a catalog round-trip through the link', async (
   assert.equal(new URL(cat).searchParams.get('c'), 'back-to-school');
 
   // Junk in a link is ignored, never shown.
-  assert.deepEqual(readShopLink('?who=admin&age=99&upto=-5&cond=broken&toys=,,'), { filter: {}, catalog: null });
+  assert.deepEqual(readShopLink('?who=admin&age=99&upto=-5&cond=broken&toys=,,'), { filter: {}, catalog: null, discount: '' });
+  assert.equal(readShopLink('?code=family10&c=community').discount, 'FAMILY10');
+  assert.equal(readShopLink('?code=<script>').discount, '');
   const many = Array.from({ length: 80 }, (_, i) => `AS-${String(i).padStart(4, '0')}`);
   assert.equal(readShopLink(new URL(shopLink(base, { catalog: { codes: many, title: 'x' } })).search).catalog.codes.length, CATALOG_MAX);
   assert.equal(readShopLink('?toys=AS-0001').catalog.title, 'Our pick of toys');
@@ -296,4 +298,26 @@ test('holds count only open shop time (Mon-Sat 08:00-18:00 Lusaka)', async () =>
   assert.equal(holdLabel('2026-12-27T08:00:00Z', now), '10:00 tomorrow');
   assert.equal(holdLabel('2026-12-28T07:30:00Z', now), 'Mon 09:30');
   assert.equal(nextOpenLabel(s, Date.parse('2026-12-26T17:00:00Z')), 'Mon 08:00');
+});
+
+test('codeDiscount takes the percentage off full-price toys only, rounded down', async () => {
+  const { codeDiscount } = await import('../assets/js/lib.js');
+  const lines = [
+    { qty: 2, toy: { price: 105, sale_price: null } },
+    { qty: 1, toy: { price: 200, sale_price: 150 } },
+  ];
+  const code = { code: 'FAMILY10', percent: 10, full_price_only: true, ends_at: null };
+  assert.equal(codeDiscount(lines, code), 21);
+  assert.equal(codeDiscount(lines, { ...code, full_price_only: false }), 36);
+  assert.equal(codeDiscount(lines, { ...code, ends_at: '2020-01-01T00:00:00Z' }), 0);
+  assert.equal(codeDiscount(lines, null), 0);
+});
+
+test('orderMessage shows the discount code and the amount off', async () => {
+  const { orderMessage } = await import('../assets/js/lib.js');
+  const msg = orderMessage({ code: 'O-1', items: [], item_count: 2, subtotal: 189, discount: 21, discount_code: 'FAMILY10',
+    discount_percent: 10, total: 189, delivery_method: 'pickup', delivery_fee: 0, customer_name: 'Ann', location: 'lusaka' });
+  assert.match(msg, /\*Toys total:\* K210/);
+  assert.match(msg, /\*Discount \(FAMILY10, 10% off\):\* -K21/);
+  assert.match(msg, /\*TOTAL TO PAY:\* K189/);
 });

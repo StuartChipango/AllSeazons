@@ -2,7 +2,7 @@ import { supabase, imageUrl, friendlyError, configured } from './db.js';
 import {
   esc, kwacha, effectivePrice, isSpecial, isNewStock, toyPromo, promoFace, courierEstimate, waLink, orderMessage,
   CONDITIONS, AGES, PAYMENTS, holdLabel, holdEnd, isShopOpen, nextOpenLabel, phoneSpaced, storagePolicy, waitsAtShop, upsellPicks, shopLink, readShopLink,
-  similarToys, yangoRange, hoursLabel, SHOP,
+  similarToys, yangoRange, hoursLabel, SHOP, codeDiscount,
 } from './lib.js';
 import { track } from './track.js';
 import { scoreToy, searchToys, wireSearchBox } from './search.js';
@@ -21,6 +21,8 @@ const state = {
   // A hand-picked catalog opened from a link: { title, note, codes }.
   catalog: null,
   cart: load('as_cart', []),
+  // A discount link the parent opened (?code=FAMILY10), checked with the shop.
+  code: load('as_code', null),
   customer: load('as_customer', { location: 'lusaka', delivery_method: 'pickup', payment: 'mtn' }),
   step: 'cart',
   lastOrder: null,
@@ -763,7 +765,8 @@ function cartTotals(lines) {
     const town = state.towns.find((t) => String(t.id) === String(c.town_id));
     estimate = courierEstimate(town, packagingFee());
   }
-  return { ok, count, subtotal, estimate, total: subtotal };
+  const discount = codeDiscount(ok, state.code);
+  return { ok, count, subtotal, estimate, discount, total: subtotal - discount };
 }
 
 function openCart() {
@@ -902,6 +905,7 @@ function renderCart() {
       </details>
       <div class="totals">
         <div><span>Toys</span><span>${kwacha(t.subtotal)}</span></div>
+        ${t.discount ? `<div class="off"><span>${esc(state.code.code)} · ${state.code.percent}% off</span><span>-${kwacha(t.discount)}</span></div>` : ''}
         <div><span>Delivery</span><span>${how === 'pickup' ? 'Free' : how === 'yango' ? (yango ? `About ${esc(yango)}, paid to driver` : 'Paid to driver') : t.estimate !== null && town ? `About ${kwacha(t.estimate)}, confirmed later` : 'To confirm'}</span></div>
         <div class="grand"><span>Total</span><span>${kwacha(t.total)}${how === 'courier' ? ' + delivery' : ''}</span></div>
       </div>
@@ -965,6 +969,7 @@ async function placeOrder() {
     delivery_method: c.location === 'lusaka' ? c.delivery_method : 'courier',
     town_id: c.location === 'out_of_town' ? c.town_id : null,
     address: c.location === 'lusaka' && c.delivery_method === 'pickup' ? '' : (c.address || ''),
+    discount_code: state.code?.code || '',
   };
   const { data, error } = await supabase.rpc('place_order', {
     p_items: lines.map((l) => ({ toy_id: l.id, qty: l.qty })),
@@ -1214,6 +1219,38 @@ Object.assign(state.filter, linked.filter);
 // Older links (and posts) used "baby"; it is the 0 to 2 age chip now.
 if (state.filter.who === 'baby') Object.assign(state.filter, { who: '', age: '0-2' });
 state.catalog = linked.catalog;
+// A discount link: check the code with the shop, keep it for this phone
+// until it ends, and say so at the top of the page.
+function showCode() {
+  const bar = $('#codeBar');
+  const c = state.code;
+  if (!c || (c.ends_at && new Date(c.ends_at) <= new Date())) {
+    state.code = null;
+    save('as_code', null);
+    bar.hidden = true;
+    return;
+  }
+  const until = c.ends_at ? new Date(c.ends_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
+  bar.innerHTML = `${c.percent}% off your order with ${esc(c.code)}<small>Taken off in your basket${c.full_price_only ? ' (toys at full price)' : ''}${until ? ` · until ${esc(until)}` : ''}</small>`;
+  bar.hidden = false;
+}
+async function checkCode(code) {
+  const { data, error } = await supabase.rpc('check_discount_code', { p_code: code });
+  if (error) return;
+  if (data) {
+    state.code = data;
+    save('as_code', data);
+  } else if (code) {
+    if (state.code?.code === code) state.code = null;
+    save('as_code', state.code);
+    toast('That discount code has ended, but every toy is still here for you.');
+  }
+  showCode();
+  renderCart();
+}
+showCode();
+if (linked.discount || state.code?.code) checkCode(linked.discount || state.code.code);
+
 loadAll().then(() => {
   if ((linked.catalog || Object.keys(linked.filter).length) && !location.hash) scrollToSections();
 }).then(subscribeLive);

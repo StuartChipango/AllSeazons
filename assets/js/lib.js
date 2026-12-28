@@ -134,6 +134,22 @@ export function promoFace(toy) {
   return ELF_KINDS.test(toy?.category || '') ? 'elf' : 'santa';
 }
 
+// ---- Discount links (?code=FAMILY10): a percentage off the online order.
+// code: { code, percent, full_price_only, ends_at } from check_discount_code.
+// Toys already on a promo or special price get nothing more when
+// full_price_only is set. Rounded down to the kwacha, as the database does.
+export function codeDiscount(lines, code, now = Date.now()) {
+  if (!code || !(code.percent > 0)) return 0;
+  if (code.ends_at && new Date(code.ends_at).getTime() <= now) return 0;
+  const base = lines.reduce((s, l) => {
+    const t = l.toy;
+    if (!t) return s;
+    const p = effectivePrice(t);
+    return code.full_price_only && p < t.price ? s : s + p * (l.qty || 1);
+  }, 0);
+  return Math.floor((base * code.percent) / 100);
+}
+
 // A sold-out toy that staff put back on sale shows a small "New stock" tag
 // for this many days.
 export const NEW_STOCK_DAYS = 14;
@@ -315,7 +331,12 @@ export function orderMessage(order, picturesUrl) {
   });
   lines.push('');
   lines.push(`*Items:* ${order.item_count}`);
-  lines.push(`*Toys total:* ${kwacha(order.subtotal)}`);
+  if (order.discount > 0) {
+    lines.push(`*Toys total:* ${kwacha(order.subtotal + order.discount)}`);
+    lines.push(`*Discount (${order.discount_code}${order.discount_percent ? `, ${order.discount_percent}% off` : ''}):* -${kwacha(order.discount)}`);
+  } else {
+    lines.push(`*Toys total:* ${kwacha(order.subtotal)}`);
+  }
   lines.push(`*Delivery:* ${deliveryLine(order)}`);
   const pending = order.delivery_method === 'courier' && (order.delivery_fee === null || order.delivery_fee === undefined);
   lines.push(`*TOTAL TO PAY:* ${kwacha(order.total)}${pending ? ' + courier fee' : ''}`);
@@ -595,8 +616,10 @@ export function readShopLink(search = '') {
   if (upto > 0) filter.budget = upto;
   if (CONDITIONS[q.get('cond')]) filter.condition = q.get('cond');
   const codes = [...new Set(String(q.get('toys') || '').split(',').map((c) => c.trim()).filter(codeOk))].slice(0, CATALOG_MAX);
+  const raw = String(q.get('code') || '').trim().toUpperCase();
+  const discount = /^[A-Z0-9-]{3,20}$/.test(raw) ? raw : '';
   const catalog = codes.length ? { codes, title: textOf(q.get('title'), 60) || 'Our pick of toys', note: textOf(q.get('note'), 160) } : null;
-  return { filter, catalog };
+  return { filter, catalog, discount };
 }
 
 export function shopLink(base, { filter = {}, catalog = null } = {}) {
