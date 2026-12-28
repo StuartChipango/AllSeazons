@@ -11,9 +11,20 @@ const TABS = [
   { key: 'paid', label: 'To pack', statuses: ['paid'] },
   { key: 'packed', label: 'Packed', statuses: ['packed'] },
   { key: 'sent', label: 'Sent', statuses: ['sent'] },
-  { key: 'delivered', label: 'Delivered', statuses: ['delivered'] },
+  // Order history: every finished sale in one list (delivered WhatsApp and
+  // website orders, and shop sales), then everything cancelled or expired.
+  { key: 'sales', label: 'Sales' },
   { key: 'closed', label: 'Cancelled', statuses: ['cancelled', 'expired'] },
 ];
+// Finished sales from every channel. A shop sale is done once it is paid
+// (the customer leaves with the toy); an online order once it is delivered.
+const SALES_FILTER = 'and(channel.eq.online,status.eq.delivered),and(channel.eq.shop,status.in.(paid,packed,sent,delivered))';
+// Where an order came from, shown as a small tag on every card.
+const SOURCE = { shop: 'Shop', whatsapp: 'WhatsApp', website: 'Website' };
+export function orderSource(o) {
+  if (o.channel === 'shop') return 'shop';
+  return /^Ordered on WhatsApp/i.test(String(o.note || '')) ? 'whatsapp' : 'website';
+}
 const STATUS_LABEL = {
   held: 'Waiting', confirmed: 'Confirmed', paid: 'Paid', packed: 'Packed', sent: 'Sent',
   delivered: 'Delivered', cancelled: 'Cancelled', expired: 'Hold expired',
@@ -32,8 +43,7 @@ let root = null;
 let tab = 'open';
 // The Inbox shows work still to do; Order history shows finished orders.
 let view = 'inbox';
-const GROUPS = { inbox: ['open', 'paid', 'packed', 'sent'], history: ['delivered', 'closed', 'shop'] };
-const SECTION_LABEL = { shop: 'Shop sales' };
+const GROUPS = { inbox: ['open', 'paid', 'packed', 'sent'], history: ['sales', 'closed'] };
 let q = '';
 let orders = [];
 let counts = {};
@@ -54,10 +64,14 @@ async function load() {
   if (!tab) { orders = []; render(); return; }
   const t = TABS.find((x) => x.key === tab);
   let query = supabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: tab === 'open' || tab === 'paid' });
-  query = tab === 'shop' ? query.eq('channel', 'shop') : query.in('status', t.statuses).eq('channel', 'online');
-  if (q) {
-    const safe = q.replace(/[%,()]/g, ' ').trim();
-    query = query.or(`code.ilike.%${safe}%,customer_name.ilike.%${safe}%,phone.ilike.%${safe}%,town.ilike.%${safe}%`);
+  const safe = q.replace(/[%,()]/g, ' ').trim();
+  const search = safe && `code.ilike.%${safe}%,customer_name.ilike.%${safe}%,phone.ilike.%${safe}%,town.ilike.%${safe}%`;
+  if (tab === 'sales') query = query.or(search ? `and(or(${SALES_FILTER}),or(${search}))` : SALES_FILTER);
+  else {
+    query = query.in('status', t.statuses);
+    // Cancelled covers shop sales too; the To do lists are online orders only.
+    if (tab !== 'closed') query = query.eq('channel', 'online');
+    if (search) query = query.or(search);
   }
   if (!towns) {
     const { data: tw } = await supabase.from('towns').select('*');
@@ -65,13 +79,15 @@ async function load() {
   }
   const [{ data, error }, ...countRes] = await Promise.all([
     query.limit(200),
-    ...TABS.map((x) => supabase.from('orders').select('id', { count: 'exact', head: true }).in('status', x.statuses).eq('channel', 'online')),
-    supabase.from('orders').select('id', { count: 'exact', head: true }).eq('channel', 'shop'),
+    ...TABS.map((x) => {
+      const c = supabase.from('orders').select('id', { count: 'exact', head: true });
+      if (x.key === 'sales') return c.or(SALES_FILTER);
+      return x.key === 'closed' ? c.in('status', x.statuses) : c.in('status', x.statuses).eq('channel', 'online');
+    }),
   ]);
   if (error) throw error;
   orders = data;
   counts = Object.fromEntries(TABS.map((x, i) => [x.key, countRes[i].count || 0]));
-  counts.shop = countRes[TABS.length].count || 0;
   render();
 }
 
@@ -92,7 +108,8 @@ function orderCard(o) {
   const wallet = orderWallet(o);
   const charge = o.channel === 'shop' ? 0 : momoFee(o.total, wallet, shared.settings);
   const feeOpen = o.delivery_method === 'courier' && ['held', 'confirmed', 'paid', 'packed'].includes(o.status) && can('orders');
-  const actions = (NEXT[o.status] || []).map(([s, label, cls]) =>
+  // A shop sale is finished at the till, so it has no pack or send steps.
+  const actions = (o.channel === 'shop' && o.status !== 'cancelled' ? [] : NEXT[o.status] || []).map(([s, label, cls]) =>
     `<button class="btn small ${cls}" data-status="${s}" data-id="${o.id}">${label}</button>`).join('');
   const canCancel = !['cancelled', 'expired', 'delivered'].includes(o.status);
   const canSticker = ['paid', 'packed', 'sent'].includes(o.status) && o.channel === 'online';
@@ -110,8 +127,8 @@ function orderCard(o) {
         </div>
         ${canSticker ? `<label class="sel"><input type="checkbox" data-pick="${o.id}" ${picked.has(o.id) ? 'checked' : ''}> Sticker</label>` : ''}
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-        <span class="pill ${o.status}">${STATUS_LABEL[o.status]}</span><span class="code">${esc(o.code)}</span>
+      <div class="tags">
+        <span class="pill ${o.status}">${STATUS_LABEL[o.status]}</span><span class="src ${orderSource(o)}">${SOURCE[orderSource(o)]}</span><span class="code">${esc(o.code)}</span>
         ${o.status === 'held' && o.hold_until ? `<span class="hold" style="margin:0" data-until="${o.hold_until}"></span>` : ''}
       </div>
       <details><summary>Details · ${dateLabel(o.created_at)}</summary>
@@ -131,7 +148,7 @@ function orderCard(o) {
         <span>Toys ${kwacha(o.subtotal)} <small>(sale${o.discount ? `, after ${kwacha(o.discount)} off${o.discount_code ? ' with ' + esc(o.discount_code) : ''}` : ''})</small></span>
         ${parts ? `<span>Packing and drop-off ${kwacha(parts.packing)}</span>
         <span>Platinum fee ${parts.pending ? '<b class="warn-text">not set</b>' : `${kwacha(parts.platinum)} <small>(estimate, we pay Platinum)</small>`}</span>`
-        : `<span>Delivery ${feeUnknown ? '<b class="warn-text">not set</b>' : o.delivery_fee ? `${kwacha(o.delivery_fee)} <small>(to courier)</small>` : o.delivery_method === 'yango' ? 'paid to driver' : 'free'}</span>`}
+        : o.channel === 'shop' ? '' : `<span>Delivery ${feeUnknown ? '<b class="warn-text">not set</b>' : o.delivery_fee ? `${kwacha(o.delivery_fee)} <small>(to courier)</small>` : o.delivery_method === 'yango' ? 'paid to driver' : 'free'}</span>`}
         ${charge ? `<span>${esc(momoLabel(wallet))} ${kwachaExact(charge)} <small>(customer adds it)</small></span>` : ''}
         <strong>Customer pays ${kwachaExact(o.total + charge)}${feeUnknown ? (parts ? ' + Platinum fee' : ' + courier') : ''}</strong>
       </div>
@@ -227,7 +244,7 @@ function render() {
     </div>
     <form class="toolbar" id="oqForm" role="search"><input type="search" id="oq" placeholder="Search order, name, phone or town" value="${esc(q)}"><button class="btn small search-go" type="submit">Search</button></form>
     <div class="stack">${GROUPS[view].map((key) => {
-      const label = SECTION_LABEL[key] || TABS.find((x) => x.key === key).label;
+      const label = TABS.find((x) => x.key === key).label;
       const open = tab === key;
       return `<section class="stack-sec ${open ? 'open' : ''}">
         <button class="stack-head" data-tab="${key}" aria-expanded="${open}">
