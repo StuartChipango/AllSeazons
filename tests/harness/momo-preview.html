@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><title>Mobile money charge preview</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../../assets/css/base.css">
+<link rel="stylesheet" href="../../assets/css/shop.css">
+<style>
+  body { margin: 0; background: #eee; }
+  .box { background: #fff; margin: 0 0 16px; }
+  .wa-chat { background: #e5ddd5; padding: 0 0 12px; margin: 0 0 16px; }
+  .wa-top { background: #075e54; color: #fff; padding: 12px 14px; font: 700 15px sans-serif; }
+  .bubble { background: #dcf8c6; margin: 12px; padding: 10px 12px; border-radius: 10px; white-space: pre-wrap; font: 15px/1.35 sans-serif; color: #111; }
+  h4 { font: 700 13px sans-serif; color: #555; margin: 0; padding: 10px 14px 0; }
+</style>
+<body><div id="out"></div>
+<script type="module">
+// PREVIEW ONLY: the "Almost done" pay box and the WhatsApp texts with the
+// mobile money charge, built by the real lib.js. ?t=200&pay=mtn
+import { kwacha, kwachaExact, momoFee, PAYMENTS, phoneSpaced, orderMessage, payLines } from '../../assets/js/lib.js';
+const q = new URLSearchParams(location.search);
+const total = Number(q.get('t') || 200), pay = q.get('pay') || 'mtn';
+const items = [{ code: 'AS-0101', name: 'Laugh and Learn Puppy', condition: 'used', price: total - 50, qty: 1 },
+  { code: 'AS-0102', name: 'Wooden shape sorter', condition: 'used', price: 50, qty: 1 }];
+const wa = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/_([^_\n]+)_/g, '<i>$1</i>');
+const done = `<div class="box"><div class="inner done">
+  <h2>Almost done!</h2><p>Your order number is</p><div class="code">ORD-1234</div>
+  <section class="pay-box"><h3>How to pay</h3><p class="pay-when">Pay once we confirm your toys on WhatsApp.</p>
+    <div class="pay-total"><span>Order total</span><strong>${kwacha(total)}</strong></div>
+    <ul class="pay-list">${['mtn', 'airtel'].sort((a, b) => (b === pay) - (a === pay)).map((k) => { const f = momoFee(total, k);
+      return `<li class="${k === pay ? 'picked' : ''}"><span class="pay-name">${PAYMENTS[k].label}</span><span class="pay-num">${phoneSpaced(PAYMENTS[k].number)}</span>
+      <button type="button" class="btn small copy">Copy</button>
+      <span class="pay-send">Send <b>${kwachaExact(total + f)}</b>. That includes the ${kwachaExact(f)} ${PAYMENTS[k].label} withdrawal charge.</span></li>`; }).join('')}</ul>
+    <p class="pay-ref">Name: <b>${PAYMENTS.mtn.name}</b>. Reference: <b>ORD-1234</b>.</p>
+    <p class="pay-rule">Your toys leave the shop once the full payment is in.</p>
+  </section></div></div>`;
+const order = { code: 'ORD-1234', items, item_count: 2, subtotal: total, discount: 0, delivery_method: 'pickup', delivery_fee: 0, total,
+  customer_name: 'Mwila', location: 'lusaka', payment: pay, momo_fee: momoFee(total, pay) };
+const staff = ['Hi Mwila! Your All Seazons order ORD-1234 is held for you until Tue 10:00.', '',
+  ...items.map((it, i) => `${i + 1}. ${it.name} - ${kwacha(it.price)}`), '', `*Total: ${kwacha(total)}*`, '',
+  'You can pay with:', ...payLines(total, null, { cash: true }), '', 'Send us the payment message and we will get your toys ready. Thank you!'].join('\n');
+document.getElementById('out').innerHTML = done
+  + `<div class="wa-chat"><div class="wa-top">Website order the parent sends us</div><div class="bubble">${wa(orderMessage(order, ''))}</div></div>`
+  + `<div class="wa-chat"><div class="wa-top">Staff app: WhatsApp order summary we send</div><div class="bubble">${wa(staff)}</div></div>`;
+</script>
