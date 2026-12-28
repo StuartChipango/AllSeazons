@@ -84,7 +84,7 @@ const GOLD = '#f6b400';
 // A little 3D lean per spot (skew across, skew down), so the tiles look
 // turned in the air rather than lying flat.
 // Which way each small tile drifted in from (the big one is still).
-const TRAIL = [null, [-1, 0.5], [0.8, -0.7], [0.9, 0.4]];
+const TRAIL = [null, [1, -0.3], [-0.8, 0.7], [-0.9, -0.4]];
 const LEAN = [[-0.05, 0.03], [0.06, -0.025], [-0.04, 0.05], [0.05, 0.035]];
 
 function rrect(ctx, x, y, w, h, r) {
