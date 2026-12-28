@@ -61,7 +61,7 @@ test('the WhatsApp order message is clearly labelled', () => {
   assert.match(m, /\*Delivery method:\* Courier \(Mazhandu\)/);
   assert.match(m, /\*Address:\* Mazhandu Kitwe branch/);
   assert.match(m, /\*Pictures of my toys:\* https:\/\/shop\.example\/order\.html\?o=ORD-1042&k=abc/);
-  assert.match(m, /Held for me until 21:30/);
+  assert.match(m, /Held for me until Sun 21:30/);
 });
 
 test('the 72-hour storage rule is in pickup and Yango orders, not courier ones', () => {
@@ -249,4 +249,28 @@ test('promo tag: only on a running promo with a lower price; Santa or the elf by
   assert.equal(promoFace({ category: 'Dolls & Accessories' }), 'elf');
   assert.equal(promoFace({ category: 'Cars & Vehicles' }), 'santa');
   assert.equal(promoFace({ category: 'Soft Toys', promo_face: 'santa' }), 'santa');
+});
+
+test('holds count only open shop time (Mon-Sat 08:00-18:00 Lusaka)', async () => {
+  const { holdEnd, holdLabel, isShopOpen, nextOpenLabel } = await import('../assets/js/lib.js');
+  const s = { hold_minutes: 120 };
+  const end = (iso) => holdEnd(s, Date.parse(iso)).toISOString();
+  // Monday 14:10 Lusaka: plain two hours.
+  assert.equal(end('2026-12-28T12:10:00Z'), '2026-12-28T14:10:00.000Z');
+  // Friday 23:17: held until Saturday 10:00.
+  assert.equal(end('2026-11-06T21:17:00Z'), '2026-11-07T08:00:00.000Z');
+  // Monday 17:30: half an hour today, the rest Tuesday morning (09:30).
+  assert.equal(end('2026-12-28T15:30:00Z'), '2026-12-29T07:30:00.000Z');
+  // Saturday 17:30: Sunday is closed, so Monday 09:30.
+  assert.equal(end('2026-12-26T15:30:00Z'), '2026-12-28T07:30:00.000Z');
+  // Sunday noon: Monday 10:00.
+  assert.equal(end('2026-12-27T10:00:00Z'), '2026-12-28T08:00:00.000Z');
+  assert.equal(isShopOpen(s, Date.parse('2026-12-28T12:10:00Z')), true);
+  assert.equal(isShopOpen(s, Date.parse('2026-12-27T10:00:00Z')), false);
+  assert.equal(isShopOpen(s, Date.parse('2026-12-28T16:00:00Z')), false);
+  const now = Date.parse('2026-12-26T15:30:00Z');
+  assert.equal(holdLabel('2026-12-26T15:45:00Z', now), '17:45 today');
+  assert.equal(holdLabel('2026-12-27T08:00:00Z', now), '10:00 tomorrow');
+  assert.equal(holdLabel('2026-12-28T07:30:00Z', now), 'Mon 09:30');
+  assert.equal(nextOpenLabel(s, Date.parse('2026-12-26T17:00:00Z')), 'Mon 08:00');
 });

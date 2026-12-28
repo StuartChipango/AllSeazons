@@ -1,4 +1,4 @@
-import { esc, kwacha, METHOD_LABEL, CONDITIONS, waLink, timeLabel } from '../lib.js';
+import { esc, kwacha, METHOD_LABEL, CONDITIONS, waLink, holdLabel } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { refreshBadges, can, shared } from './app.js';
 import { $, $$, toast, confirmBox, ago, dateLabel, busy } from './ui.js';
@@ -78,7 +78,7 @@ function paintHold(el) {
   const left = new Date(el.dataset.until).getTime() - Date.now();
   if (left <= 0) { el.textContent = 'Hold has run out'; el.classList.add('late'); return; }
   const m = Math.round(left / 60000);
-  el.textContent = `Held ${m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm'} more (until ${timeLabel(el.dataset.until)})`;
+  el.textContent = `Held ${m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm'} more (until ${holdLabel(el.dataset.until)})`;
   el.classList.toggle('late', m < 15);
 }
 

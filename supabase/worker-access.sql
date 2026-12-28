@@ -106,7 +106,7 @@ begin
     when 'held' then
       if v_was_sold then raise exception 'A paid order cannot go back to held.' using errcode = 'P0001'; end if;
       update public.orders set status = 'held',
-        hold_until = now() + make_interval(mins => (select hold_minutes from public.settings where id = 1))
+        hold_until = public.hold_end(now())
       where id = o.id returning * into o;
     when 'confirmed' then
       if v_was_sold then raise exception 'This order is already paid.' using errcode = 'P0001'; end if;

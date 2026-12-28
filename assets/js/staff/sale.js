@@ -2,7 +2,7 @@
 // A shop sale is paid now; a WhatsApp order holds the toys like a website order.
 // Every toy in the shop is listed (search and type chips to find one), and
 // staff can mark a toy sold out here and relist it when new stock comes in.
-import { esc, kwacha, effectivePrice, waLink, PAYMENTS, timeLabel, isNewStock } from '../lib.js';
+import { esc, kwacha, effectivePrice, waLink, PAYMENTS, holdLabel, isNewStock } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { refreshBadges, shared, can } from './app.js';
 import { $, $$, openPanel, closePanel, busy, toast } from './ui.js';
@@ -322,7 +322,7 @@ function waPanel() {
     refreshBadges();
     const pay = Object.values(PAYMENTS).filter((p) => customer.delivery_method === 'pickup' || p !== PAYMENTS.cash).map((p) => `- ${p.how}`).join('\n');
     const msg = [
-      `Hi ${customer.name}! Your All Seazons order ${data.code} is held for you until ${timeLabel(data.hold_until)}.`, '',
+      `Hi ${customer.name}! Your All Seazons order ${data.code} is held for you until ${holdLabel(data.hold_until)}.`, '',
       ...(data.items || []).map((it, i) => `${i + 1}. ${it.name} - ${kwacha(it.price * (it.qty || 1))}`), '',
       `*Total: ${kwacha(data.total)}*${data.delivery_method === 'courier' && data.delivery_fee == null ? ` + courier fee${data.delivery_estimate ? ` (about ${kwacha(data.delivery_estimate)}, we confirm it once your toys are packed)` : ' (we confirm it once your toys are packed)'}` : ''}`, '',
       'You can pay with:', pay, '',
@@ -330,7 +330,7 @@ function waPanel() {
     ].join('\n');
     body.innerHTML = `
       <h2>Held: ${esc(data.code)}</h2>
-      <p>The toys are held until <b>${esc(timeLabel(data.hold_until))}</b>. Send ${esc(customer.name)} the summary and how to pay.</p>
+      <p>The toys are held until <b>${esc(holdLabel(data.hold_until))}</b>. Send ${esc(customer.name)} the summary and how to pay.</p>
       <a class="btn wa block" href="${esc(waLink(customer.phone, msg))}" target="_blank" rel="noopener">Send summary on WhatsApp</a>
       <div class="row-actions" style="margin-top:12px"><a class="btn ghost" href="#orders" data-close-panel>Go to Inbox</a></div>`;
     show(root);
