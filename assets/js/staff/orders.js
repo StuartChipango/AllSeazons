@@ -1,4 +1,5 @@
-import { esc, kwacha, METHOD_LABEL, CONDITIONS, waLink, holdLabel, PAYMENTS, isMomo, momoFee, momoLabel, kwachaExact } from '../lib.js';
+import { esc, kwacha, METHOD_LABEL, CONDITIONS, waLink, holdLabel, PAYMENTS, isMomo, momoFee, momoLabel, kwachaExact,
+  courierParts, platinumInvoice, PACKING_LABEL } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { refreshBadges, can, shared } from './app.js';
 import { $, $$, toast, confirmBox, ago, dateLabel, busy } from './ui.js';
@@ -86,6 +87,7 @@ function orderCard(o) {
   const items = [...o.order_items].sort((a, b) => a.id - b.id);
   const place = o.delivery_method === 'courier' ? `${o.town}${o.courier ? ' · ' + o.courier : ''}` : o.location === 'shop' ? 'In the shop' : 'Lusaka';
   const feeUnknown = o.delivery_method === 'courier' && o.delivery_fee === null;
+  const parts = courierParts(o);
   // Mobile money orders: the network's withdrawal charge the customer adds.
   const wallet = orderWallet(o);
   const charge = o.channel === 'shop' ? 0 : momoFee(o.total, wallet, shared.settings);
@@ -127,9 +129,11 @@ function orderCard(o) {
       </div>
       <div class="money">
         <span>Toys ${kwacha(o.subtotal)} <small>(sale${o.discount ? `, after ${kwacha(o.discount)} off${o.discount_code ? ' with ' + esc(o.discount_code) : ''}` : ''})</small></span>
-        <span>Delivery ${feeUnknown ? '<b class="warn-text">not set</b>' : o.delivery_fee ? `${kwacha(o.delivery_fee)} <small>(to courier)</small>` : o.delivery_method === 'yango' ? 'paid to driver' : 'free'}</span>
+        ${parts ? `<span>Packing and drop-off ${kwacha(parts.packing)}</span>
+        <span>Platinum fee ${parts.pending ? '<b class="warn-text">not set</b>' : `${kwacha(parts.platinum)} <small>(estimate, we pay Platinum)</small>`}</span>`
+        : `<span>Delivery ${feeUnknown ? '<b class="warn-text">not set</b>' : o.delivery_fee ? `${kwacha(o.delivery_fee)} <small>(to courier)</small>` : o.delivery_method === 'yango' ? 'paid to driver' : 'free'}</span>`}
         ${charge ? `<span>${esc(momoLabel(wallet))} ${kwachaExact(charge)} <small>(customer adds it)</small></span>` : ''}
-        <strong>Customer pays ${kwachaExact(o.total + charge)}${feeUnknown ? ' + courier' : ''}</strong>
+        <strong>Customer pays ${kwachaExact(o.total + charge)}${feeUnknown ? (parts ? ' + Platinum fee' : ' + courier') : ''}</strong>
       </div>
       ${feeOpen ? feeBox(o) : ''}
       <div class="row-actions">
@@ -149,20 +153,28 @@ function orderWallet(o) {
   return said ? Object.keys(PAYMENTS).find((k) => PAYMENTS[k].label === said[1].trim()) || null : null;
 }
 
-// Courier fee: Platinum charges by parcel size, so whoever confirms the
-// order picks the size (or types the fee). It is passed on to the
-// courier and never counted as a sale.
+// Platinum fee: Platinum charges by parcel size, so whoever packs the
+// order gives the parent an estimate (a size from Platinum's list, or a
+// typed amount). The parent pays it to us with the toys and the packing
+// fee, then we pay Platinum. Delivery money is never counted as a sale.
+// Older courier orders (no packing_fee) keep one combined courier fee.
 const SIZES = ['small', 'medium', 'large'];
 function feeBox(o) {
   const town = (towns || []).find((t) => t.name === o.town);
-  const pack = Number(shared.settings?.packaging_fee ?? 0);
+  const parts = courierParts(o);
+  const pack = parts ? parts.packing : Number(shared.settings?.packaging_fee ?? 0);
   const sizes = SIZES.map((size) => {
     const f = town?.['fee_' + size];
-    const fee = f === null || f === undefined ? null : Number(f) + pack;
-    return fee === null ? '' : `<button type="button" class="chip" data-size="${size}" data-fee-for="${o.id}" data-amount="${fee}"
-      aria-pressed="${o.parcel_size === size && o.delivery_fee === fee}">${size[0].toUpperCase() + size.slice(1)} ${kwacha(fee)}</button>`;
+    const platinum = f === null || f === undefined ? null : Number(f);
+    if (platinum === null) return '';
+    const fee = parts ? platinum : platinum + pack;
+    const now = parts ? parts.platinum : o.delivery_fee;
+    return `<button type="button" class="chip" data-size="${size}" data-fee-for="${o.id}" data-amount="${fee}"
+      aria-pressed="${o.parcel_size === size && now === fee}">${size[0].toUpperCase() + size.slice(1)} ${kwacha(fee)}</button>`;
   }).join('');
-  return `<div class="fee-box">
+  const invoice = parts && !parts.pending && o.phone ? platinumInvoice(o, shared.settings) : '';
+  if (!parts) {
+    return `<div class="fee-box">
       <div><b>Courier fee</b> ${o.delivery_fee === null
         ? `<span class="warn-text">pick the parcel size${o.delivery_estimate ? ` (checkout said about ${kwacha(o.delivery_estimate)})` : ''}</span>`
         : `${kwacha(o.delivery_fee)}${o.parcel_size ? ` · ${esc(o.parcel_size)} parcel` : ''}`}</div>
@@ -172,15 +184,31 @@ function feeBox(o) {
       </div>
       <small>${sizes && pack ? `Sizes include ${kwacha(pack)} packing and drop-off. ` : ''}Delivery money goes to the courier, so it is not counted in sales.</small>
     </div>`;
+  }
+  return `<div class="fee-box">
+      <div><b>Platinum fee estimate</b> ${parts.pending
+        ? '<span class="warn-text">pick the parcel size or type the amount</span>'
+        : `${kwacha(parts.platinum)}${o.parcel_size ? ` · ${esc(o.parcel_size)} parcel` : ''}`}</div>
+      <div class="seg">${sizes}
+        <input type="number" min="0" inputmode="numeric" placeholder="Other K" data-fee-input="${o.id}" aria-label="Type the Platinum fee">
+        <button type="button" class="btn small ghost" data-fee-save="${o.id}">Set</button>
+      </div>
+      <small>${sizes ? "Sizes are Platinum's own list prices. " : ''}Look at the toys and the parcel, then set what Platinum will charge. The parent pays it with the toys and the ${kwacha(parts.packing)} ${PACKING_LABEL.toLowerCase()}, and we pay Platinum. Not counted in sales.</small>
+      ${invoice ? `<a class="btn small wa" style="margin-top:8px" href="${esc(waLink(o.phone, invoice))}" target="_blank" rel="noopener">Send the full total on WhatsApp</a>` : ''}
+    </div>`;
 }
 
 async function setFee(o, fee, size, button) {
   busy(button, true);
-  const { error } = await supabase.rpc('set_delivery_fee', { p_order: o.id, p_fee: fee, p_size: size });
+  const parts = courierParts(o);
+  const { error } = parts
+    ? await supabase.rpc('set_platinum_fee', { p_order: o.id, p_fee: fee, p_size: size })
+    : await supabase.rpc('set_delivery_fee', { p_order: o.id, p_fee: fee, p_size: size });
   busy(button, false);
   if (error) return toast(friendlyError(error), true);
-  const charge = momoFee(o.subtotal + fee, orderWallet(o), shared.settings);
-  toast(`${o.code}: courier fee ${kwacha(fee)}, customer pays ${kwachaExact(o.subtotal + fee + charge)}${charge ? ` with the ${kwachaExact(charge)} ${PAYMENTS[orderWallet(o)].label} charge` : ''}`);
+  const delivery = fee + (parts ? parts.packing : 0);
+  const charge = momoFee(o.subtotal + delivery, orderWallet(o), shared.settings);
+  toast(`${o.code}: ${parts ? 'Platinum' : 'courier'} fee ${kwacha(fee)}, customer pays ${kwachaExact(o.subtotal + delivery + charge)}${charge ? ` with the ${kwachaExact(charge)} ${PAYMENTS[orderWallet(o)].label} charge` : ''}${parts && o.phone ? '. Tap Send the full total.' : ''}`);
   await load();
 }
 
@@ -234,7 +262,7 @@ function wire() {
   $$('[data-fee-save]', root).forEach((b) => b.onclick = () => {
     const o = orders.find((x) => x.id === b.dataset.feeSave);
     const fee = parseInt($(`[data-fee-input="${o.id}"]`, root).value, 10);
-    if (!(fee >= 0)) return toast('Type the courier fee in kwacha.', true);
+    if (!(fee >= 0)) return toast('Type the fee in kwacha.', true);
     setFee(o, fee, null, b);
   });
 }
@@ -243,7 +271,7 @@ async function setStatus(id, status, button) {
   const o = orders.find((x) => x.id === id);
   if (status === 'cancelled' && !(await confirmBox(`Cancel ${o.code}? Its toys go back on sale.`, { ok: 'Cancel order', danger: true }))) return;
   if (status === 'paid' && o.delivery_method === 'courier' && o.delivery_fee === null
-    && !(await confirmBox(`The courier fee for ${o.code} is not set yet. Mark it paid anyway?`, { ok: 'Mark paid' }))) return;
+    && !(await confirmBox(`The ${courierParts(o) ? 'Platinum' : 'courier'} fee for ${o.code} is not set yet. Mark it paid anyway?`, { ok: 'Mark paid' }))) return;
   busy(button, true);
   const { error } = await supabase.rpc('set_order_status', { p_order: id, p_status: status });
   if (error) { busy(button, false); return toast(friendlyError(error), true); }
