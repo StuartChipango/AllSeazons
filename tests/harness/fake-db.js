@@ -139,6 +139,19 @@ class Query {
 const RPC = {
   my_staff: { email: 'owner@allseazons.test', name: 'Stuart', login: 'stuart', roles: ['owner'] },
   is_staff: true,
+  traffic_report: { totals: { visitors: 412, visits: 530, toy_views: 1890, whatsapp: 61, orders: 18, sales: 3260, buys: 140, buyers: 96,
+    baskets: 70, basket_people: 52, searches: 88, searches_none: 9, phones: 380, computers: 32 },
+    sources: [{ source: 'facebook', visits: 300, orders: 12, sales: 2100 }, { source: 'direct', visits: 180, orders: 5, sales: 900 },
+      { source: 'google', visits: 50, orders: 1, sales: 260 }],
+    vias: [{ via: 'fb-learning-jan', visits: 220, orders: 9 }, { via: 'whatsapp-status', visits: 80, orders: 3 }],
+    days: Array.from({ length: 7 }, (_, i) => ({ day: new Date(now - (6 - i) * 864e5).toISOString().slice(0, 10), visitors: 40 + i * 9, visits: 50 + i * 10, orders: i % 3 })),
+    toys: TOY_NAMES.slice(0, 5).map((name, i) => ({ name, code: `AS-0${500 + i}`, views: 90 - i * 12 })),
+    campaigns: [{ campaign: 'learning-jan', visits: 220, orders: 9, sales: 1500 }],
+    terms: [{ term: 'lego', times: 12, last_found: 3 }, { term: 'baby walker', times: 7, last_found: 0 }] },
+  books_report: { rate: 4, months: Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}-01`,
+    turnover: 12500 + i * 300, online_sales: 4200, shop_sales: 8300 + i * 300, income: 0, stock: 5200, stock_items: 64, boxes: 2,
+    expenses: 1900, setup: i === 11 ? 3500 : 0, by_category: { rent: 1200, transport: 400, data: 300 }, delivery: 640, orders: 120,
+    tax_due: 500 + i * 12, tax_paid: null, entries: 14, no_receipt: 2, to_check: 1, closed: i < 10 })) },
 };
 const channel = () => { const c = { on: () => c, subscribe: () => c, unsubscribe: () => {} }; return c; };
 
