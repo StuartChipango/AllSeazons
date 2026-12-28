@@ -439,7 +439,8 @@ function sectionHtml(s) {
     : s.main ? ''
     : unfolded.has(s.key) ? `<button type="button" class="sec-btn" data-fold="${esc(s.key)}">Show less</button>`
     : n > SHORT ? `<button type="button" class="sec-btn" data-unfold="${esc(s.key)}">See all ${count} ›</button>` : '';
-  const small = s.noCount ? '' : ` <small>${count} ${count === 1 ? 'toy' : 'toys'}</small>`;
+  // While only the first screen is in, a toy type's count would be too low.
+  const small = s.noCount || (state.partial && s.main && s.key !== 'all') ? '' : ` <small>${count} ${count === 1 ? 'toy' : 'toys'}</small>`;
   const head = `<div class="sec-head"><h2><span aria-hidden="true">${s.icon}</span> ${esc(s.title)}${small}</h2>${toggle}</div>`;
   const sub = s.sub ? `<p class="sec-sub"><span>${esc(s.sub)}</span><button type="button" class="sec-change" data-finder-open>Change</button></p>` : '';
   const note = s.note ? `<p class="sold-intro">${esc(s.note)}</p>` : '';
