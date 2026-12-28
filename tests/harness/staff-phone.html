@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Staff app (preview, made-up data)</title>
+<!-- PREVIEW ONLY: the real staff app with a pretend database
+     (tests/harness/fake-db.js): made-up orders and toys, no sign-in.
+     ?click=sel1|sel2 taps those after the page opens. -->
+<base href="../../staff/">
+<script type="importmap">{ "imports": { "../assets/js/db.js": "../tests/harness/fake-db.js" } }</script>
+<link rel="stylesheet" href="../assets/css/base.css">
+<link rel="stylesheet" href="../assets/css/staff.css">
+</head>
+<body>
+<script type="module">
+// No service worker or alerts in the preview.
+try { delete Navigator.prototype.serviceWorker; } catch { /* old browser */ }
+const html = await (await fetch('index.html')).text();
+const doc = new DOMParser().parseFromString(html, 'text/html');
+doc.querySelectorAll('script, #splash').forEach((n) => n.remove());
+document.body.innerHTML = doc.body.innerHTML;
+await import('../assets/js/staff/app.js');
+const wait = (sel) => new Promise((ok) => {
+  const t0 = Date.now();
+  const tick = () => { const el = document.querySelector(sel); if (el || Date.now() - t0 > 6000) ok(el); else setTimeout(tick, 100); };
+  tick();
+});
+const clicks = (new URLSearchParams(location.search).get('click') || '').split('|').filter(Boolean);
+for (const sel of clicks) { const el = await wait(sel); el?.click(); await new Promise((r) => setTimeout(r, 400)); }
+</script>
+</body></html>
