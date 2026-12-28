@@ -377,7 +377,7 @@ function headline3D(ctx, { title, theme }) {
   let size = 112;
   ctx.font = `700 ${size}px Fredoka, sans-serif`;
   for (const w of [l1, l2].filter(Boolean)) {
-    while (size > 60 && (ctx.font = `700 ${size}px Fredoka, sans-serif`, ctx.measureText(w).width > 420)) size -= 4;
+    while (size > 60 && (ctx.font = `700 ${size}px Fredoka, sans-serif`, ctx.measureText(w).width > 392)) size -= 4;
   }
   ctx.restore();
   plasticText(ctx, l1, 66, 262, size, { face, side: SIDES[face] });
