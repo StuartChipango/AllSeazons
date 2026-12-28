@@ -457,7 +457,7 @@ function headline3D(ctx, { title, theme }) {
   // On the blue page the layers go pink then blue; on the pink page, blue then pink.
   const bands = theme === 'pink' ? [BLUE_C, PINK_C] : [PINK_C, BLUE_C];
   ctx.save();
-  let size = 116;
+  let size = 104;
   for (const w of [l1, l2].filter(Boolean)) {
     while (size > 60 && (ctx.font = `700 ${size}px Fredoka, sans-serif`, ctx.measureText(w).width > 392)) size -= 4;
   }
