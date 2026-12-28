@@ -67,8 +67,11 @@
         <div class="sum">
           <div><span>Toys</span><span>${kwacha(data.subtotal + (data.discount || 0))}</span></div>
           ${data.discount ? `<div><span>Discount${data.discount_code ? ' ' + esc(data.discount_code) : ''}</span><span>-${kwacha(data.discount)}</span></div>` : ''}
-          <div><span>Delivery</span><span>${data.delivery_fee === null ? `To confirm when packed${data.delivery_estimate ? ` (about ${kwacha(data.delivery_estimate)})` : ''}` : data.delivery_fee ? kwacha(data.delivery_fee) : (data.delivery_method === 'yango' ? 'Paid to driver' : 'Free')}</span></div>
-          <div class="grand"><span>Total</span><span>${kwacha(data.total)}${data.delivery_fee === null ? ' + delivery' : ''}</span></div>
+          ${data.delivery_method === 'courier' && data.delivery_fee === null && data.total > data.subtotal
+            ? `<div><span>Packing and drop-off at Platinum</span><span>${kwacha(data.total - data.subtotal)}</span></div>
+          <div><span>Platinum fee (estimate)</span><span>Sent on WhatsApp when packed</span></div>`
+            : `<div><span>Delivery</span><span>${data.delivery_fee === null ? `To confirm when packed${data.delivery_estimate ? ` (about ${kwacha(data.delivery_estimate)})` : ''}` : data.delivery_fee ? kwacha(data.delivery_fee) : (data.delivery_method === 'yango' ? 'Paid to driver' : 'Free')}</span></div>`}
+          <div class="grand"><span>Total</span><span>${kwacha(data.total)}${data.delivery_fee === null ? (data.delivery_method === 'courier' ? ' + Platinum fee' : ' + delivery') : ''}</span></div>
         </div>`;
     }
   </script>

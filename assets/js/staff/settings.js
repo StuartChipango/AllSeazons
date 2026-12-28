@@ -207,7 +207,7 @@ function render(towns, staff, activity) {
           <label class="field"><span>Hold toys for (minutes)</span><input type="number" name="hold_minutes" min="10" max="10080" value="${s.hold_minutes}"><small>After checkout, before the order lapses.</small></label>
           <label class="field"><span>Medium parcel from (items)</span><input type="number" name="medium_from" min="2" value="${s.medium_from}"></label>
           <label class="field"><span>Large parcel from (items)</span><input type="number" name="large_from" min="3" value="${s.large_from}"></label>
-          <label class="field"><span>Packaging fee (K)</span><input type="number" name="packaging_fee" min="0" value="${s.packaging_fee ?? 40}"><small>Added to every courier fee: packaging and the rider to the courier office.</small></label>
+          <label class="field"><span>Packing and drop-off at Platinum (K)</span><input type="number" name="packaging_fee" min="0" value="${s.packaging_fee ?? 40}"><small>Charged on every out-of-town order, on its own line: packing and taking the parcel to Platinum.</small></label>
           <label class="field"><span>Weekly sales goal (K)</span><input type="number" name="weekly_goal" min="0" value="${s.weekly_goal}"></label>
         </div>
         ${'hero_title' in s ? `<input type="hidden" name="hero_title" value="${esc(s.hero_title || '')}">` : ''}
@@ -242,7 +242,7 @@ function render(towns, staff, activity) {
 
     <section class="settings-section card-box">
       <h2>Out-of-town towns and courier fees</h2>
-      <p class="lead" style="margin:0 0 10px">Enter the courier’s own price; the packaging fee above is added on top. Leave a fee empty and the customer sees “fee confirmed on WhatsApp”. Parcel size comes from the number of items.</p>
+      <p class="lead" style="margin:0 0 10px">Enter Platinum’s own prices. Parents see the smallest one as a guide at checkout, and staff tap a size to set the Platinum fee estimate on an order. The packing and drop-off fee above is its own line.</p>
       <div class="table-wrap"><table class="table">
         <thead><tr><th>Town</th><th>Courier</th><th>Small (K)</th><th>Medium (K)</th><th>Large (K)</th><th>Show</th><th></th></tr></thead>
         <tbody>${towns.map((t) => `

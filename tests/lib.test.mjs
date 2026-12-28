@@ -88,7 +88,7 @@ test('delivery wording for each method', () => {
   assert.match(deliveryLine({ ...order, delivery_fee: null, parcel_size: null, delivery_estimate: 140 }), /fee to be confirmed when packed, about K140/);
   assert.doesNotMatch(deliveryLine({ ...order, delivery_fee: null, parcel_size: null }), /null/);
   const m = orderMessage({ ...order, delivery_fee: null, total: 220 }, '');
-  assert.match(m, /TOTAL TO PAY:\* K220 \+ courier fee/);
+  assert.match(m, /TOTAL TO PAY:\* K220 \+ Platinum fee/);
 });
 
 test('a WhatsApp order with no phone number leaves the Phone line out', () => {
@@ -352,5 +352,29 @@ test('the WhatsApp order shows the mobile money charge on its own line', () => {
   assert.doesNotMatch(cash, /charge:/);
   assert.match(cash, /\*TOTAL TO PAY:\* K310\n/);
   const later = orderMessage({ ...order, delivery_fee: null, total: 220, payment: 'mtn', momo_fee: 5 }, '');
-  assert.match(later, /\*MTN Money withdrawal charge:\* K5 \(we update it with the courier fee\)\n\*TOTAL TO PAY:\* K225 \+ courier fee/);
+  assert.match(later, /\*MTN Money withdrawal charge:\* K5 \(we update it with the Platinum fee\)\n\*TOTAL TO PAY:\* K225 \+ Platinum fee/);
+});
+
+test('Platinum courier: packing on its own line, the Platinum estimate after packing', async () => {
+  const { courierParts, platinumInvoice, payLines } = await import('../assets/js/lib.js');
+  const base = { ...order, courier: 'Platinum', address: null, parcel_size: null, packing_fee: 40, delivery_estimate: 150 };
+  // Checkout: Platinum fee not set yet, the total is toys + packing.
+  const held = { ...base, delivery_fee: null, total: 260 };
+  assert.deepEqual(courierParts(held), { packing: 40, platinum: null, pending: true });
+  const m = orderMessage(held, '');
+  assert.match(m, /\*Delivery:\* Platinum Courier to Kitwe\n/);
+  assert.match(m, /\*Packing and drop-off at Platinum:\* K40\n/);
+  assert.match(m, /\*Platinum fee \(estimate\):\* please send it once my toys are packed \(Platinum's list says about K150\)/);
+  assert.match(m, /\*TOTAL TO PAY:\* K260 \+ Platinum fee/);
+  // Staff set K150: delivery money is packing + Platinum.
+  const set = { ...base, delivery_fee: 190, total: 410 };
+  assert.deepEqual(courierParts(set), { packing: 40, platinum: 150, pending: false });
+  assert.match(orderMessage(set, ''), /\*Platinum fee \(estimate\):\* K150\n[\s\S]*\*TOTAL TO PAY:\* K410\n/);
+  const inv = platinumInvoice(set, null);
+  assert.match(inv, /\*Toys:\* K220\n\*Packing and drop-off at Platinum:\* K40\n\*Platinum fee \(estimate\):\* K150\n\*Total to pay:\* K410/);
+  assert.ok(inv.includes(payLines(410, null).join('\n')));
+  assert.equal(platinumInvoice(held, null), '');
+  // Older courier orders and other methods have no split.
+  assert.equal(courierParts(order), null);
+  assert.equal(courierParts({ delivery_method: 'pickup', packing_fee: 40 }), null);
 });

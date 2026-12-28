@@ -2,7 +2,7 @@
 // A shop sale is paid now; a WhatsApp order holds the toys like a website order.
 // Every toy in the shop is listed (search and type chips to find one), and
 // staff can mark a toy sold out here and relist it when new stock comes in.
-import { esc, kwacha, effectivePrice, waLink, holdLabel, isNewStock, payLines } from '../lib.js';
+import { esc, kwacha, effectivePrice, waLink, holdLabel, isNewStock, payLines, courierParts, PACKING_LABEL } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { refreshBadges, shared, can } from './app.js';
 import { $, $$, openPanel, closePanel, busy, toast } from './ui.js';
@@ -288,7 +288,7 @@ function waPanel() {
         <div class="seg">
           <button type="button" class="chip" data-how="pickup" aria-pressed="true">Pickup</button>
           <button type="button" class="chip" data-how="yango" aria-pressed="false">Lusaka delivery</button>
-          <button type="button" class="chip" data-how="courier" aria-pressed="false">Other town</button>
+          <button type="button" class="chip" data-how="courier" aria-pressed="false">Other town (Platinum)</button>
         </div>
       </div>
       <label class="field" data-for="courier" hidden><span>Town</span><select name="town_id"><option value="">Choose the town</option>${towns.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>
@@ -327,7 +327,10 @@ function waPanel() {
     const msg = [
       `Hi ${customer.name}! Your All Seazons order ${data.code} is held for you until ${holdLabel(data.hold_until)}.`, '',
       ...(data.items || []).map((it, i) => `${i + 1}. ${it.name} - ${kwacha(it.price * (it.qty || 1))}`), '',
-      `*Total: ${kwacha(data.total)}*${data.delivery_method === 'courier' && data.delivery_fee == null ? ` + courier fee${data.delivery_estimate ? ` (about ${kwacha(data.delivery_estimate)}, we confirm it once your toys are packed)` : ' (we confirm it once your toys are packed)'}` : ''}`, '',
+      ...(courierParts(data) ? [`*${PACKING_LABEL}:* ${kwacha(courierParts(data).packing)}`] : []),
+      `*Total: ${kwacha(data.total)}*${pending ? courierParts(data)
+        ? ' + Platinum fee (we send you the estimate once your toys are packed, then you pay it all to us and we send your parcel with Platinum)'
+        : ` + courier fee${data.delivery_estimate ? ` (about ${kwacha(data.delivery_estimate)}, we confirm it once your toys are packed)` : ' (we confirm it once your toys are packed)'}` : ''}`, '',
       'You can pay with:', pay, '',
       'Send us the payment message and we will get your toys ready. Thank you!',
     ].join('\n');
