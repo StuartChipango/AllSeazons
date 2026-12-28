@@ -415,7 +415,7 @@ const PINK_C = '#f2cce5';
 // standing on solid layers of colour stepped back behind it (like cut paper
 // letters stacked up), each layer edged in ink. No gradients, no gloss.
 // x is the left edge, y the baseline. Returns the width.
-function stackedText(ctx, words, x, y, size, { face = '#ffffff', bands = [PINK_C, BLUE_C], step = size * 0.075 } = {}) {
+function stackedText(ctx, words, x, y, size, { face = '#ffffff', bands = [PINK_C, BLUE_C], step = size * 0.11 } = {}) {
   ctx.save();
   ctx.font = `700 ${size}px Fredoka, sans-serif`;
   ctx.textAlign = 'left';
@@ -423,7 +423,7 @@ function stackedText(ctx, words, x, y, size, { face = '#ffffff', bands = [PINK_C
   ctx.lineJoin = 'round';
   const w = ctx.measureText(words).width;
   const dx = 0.55, dy = 1;
-  const line = Math.max(2.5, size * 0.035);
+  const line = Math.max(2.5, size * 0.028);
   const depth = step * bands.length;
   const at = (d, draw) => draw(x + d * dx, y + d * dy);
   // Outline round the whole stack.
@@ -457,8 +457,8 @@ function headline3D(ctx, { title, theme }) {
     while (size > 60 && (ctx.font = `700 ${size}px Fredoka, sans-serif`, ctx.measureText(w).width > 392)) size -= 4;
   }
   ctx.restore();
-  stackedText(ctx, l1, 66, 256, size, { bands });
-  if (l2) stackedText(ctx, l2, 66, 256 + size * 1.08, size, { bands });
+  stackedText(ctx, l1, 62, 248, size, { bands });
+  if (l2) stackedText(ctx, l2, 62, 248 + size * 1.16, size, { bands });
 }
 
 // The foot, on the white stage: the website, a fine line under it, then
