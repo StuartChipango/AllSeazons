@@ -136,8 +136,8 @@ function kicker(ctx, d) {
   return [d.count ? `${d.count} toy${d.count === 1 ? '' : 's'} in the shop` : '', d.from ? `from ${d.from}` : ''].filter(Boolean).join('  ·  ');
 }
 
-// The type as two lines in the brand display face: first line ink, second
-// white. Returns where the block ends.
+// The type as two lines in the brand display face, in ink (white on the pale
+// pink or blue is too faint on a phone). Returns where the block ends.
 function headline(ctx, d, fonts, { x, top, maxW, size: start }) {
   const words = headlineLines(d.title).filter(Boolean);
   let size = start;
@@ -145,7 +145,7 @@ function headline(ctx, d, fonts, { x, top, maxW, size: start }) {
   ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   words.forEach((w, i) => {
     font(ctx, 'script', size, fonts);
-    ctx.fillStyle = i ? '#ffffff' : INK;
+    ctx.fillStyle = INK;
     ctx.fillText(w, x, top + size * 0.8 + i * size * 0.98);
   });
   return top + size * 0.8 + (words.length - 1) * size * 0.98;
@@ -194,7 +194,7 @@ function lookGrid(ctx, d, images, fonts) {
   }
   if (d.count) { font(ctx, 600, 32, fonts); ctx.fillText(`${d.count} toys in the shop`, M, y + (d.from ? 214 : 72)); }
   const m = images.get(`mascot:${mascotFor(band)}`);
-  if (m) { const h = 190; const w = (h * m.width) / m.height; ctx.drawImage(m, 330, 928 - h * 0.6, w, h); }
+  if (m) { const h = 170; const w = (h * m.width) / m.height; ctx.drawImage(m, 350, 928 - h + 16, w, h); } // standing on the band
   ctx.fillStyle = INK; ctx.textBaseline = 'middle';
   font(ctx, 700, 42, fonts); ctx.textAlign = 'left'; ctx.fillText(d.site, M, 1004);
   font(ctx, 500, 30, fonts); ctx.textAlign = 'right'; ctx.fillText(`Delivery across Zambia  ·  ${d.wa}`, S - M, 1006);
@@ -214,7 +214,8 @@ function lookArch(ctx, d, images, fonts) {
   matted(ctx, (x, y, w, h) => arch(ctx, x, y, w, h, 34), d.cards[0]?.img, ax, ay, aw, ah, 12);
   if (d.cards[0]?.price) pill(ctx, d.cards[0].price, ax + aw - 84, ay + ah - 58, { size: 38, fonts });
   if (d.from) {
-    const cx = ax + 8, cy = ay + ah - 40, r = 96;
+    // A seal on the arch's shoulder, away from the small toys.
+    const cx = ax + aw - 26, cy = ay + 190, r = 92;
     softShadow(ctx, () => { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }, { blur: 24, y: 10, a: 0.2 });
     ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     font(ctx, 500, 30, fonts); ctx.fillText('from', cx, cy - 40);
@@ -226,7 +227,7 @@ function lookArch(ctx, d, images, fonts) {
   if (d.count) { font(ctx, 600, 32, fonts); ctx.fillText(`${d.count} toys in the shop`, M, y + 62); }
   const r = 82;
   d.cards.slice(1, 3).forEach((c, i) => {
-    const cx = M + r + 8 + i * (2 * r + 40), cy = 720;
+    const cx = M + r + 8 + i * (2 * r + 44), cy = 712;
     matted(ctx, (x, yy, w) => { ctx.beginPath(); ctx.arc(x + w / 2, yy + w / 2, w / 2, 0, Math.PI * 2); }, c.img, cx - r - 8, cy - r - 8, 2 * r + 16, 2 * r + 16, 8);
     if (c.price) pill(ctx, c.price, cx, cy + r + 14, { size: 28, fonts });
   });
