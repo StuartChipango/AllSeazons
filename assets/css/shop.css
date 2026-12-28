@@ -22,6 +22,16 @@
 
 .wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px 120px; }
 
+/* Why parents can trust us: the lowest price, then four short promises. */
+.trust { margin: 12px 0 0; }
+.trust-head { margin: 0; font: 600 21px/1.2 var(--display); }
+.trust-head b { font-weight: 700; white-space: nowrap; background: var(--yellow); border: 2px solid var(--ink); border-radius: 10px; padding: 0 7px; box-shadow: 0 2px 0 var(--ink); }
+.trust-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, max-content); justify-content: space-between; gap: 5px 10px; font: 600 14px/1.25 var(--body); color: var(--ink-2); }
+.trust-list li { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.trust-list span { font-size: 15px; line-height: 1; flex: none; }
+@media (max-width: 370px) { .trust-head { font-size: 19px; } .trust-list { font-size: 13px; gap: 5px 6px; } .trust-list span { font-size: 13px; } }
+@media (min-width: 760px) { .trust-list { grid-template-columns: repeat(4, auto); justify-content: start; gap: 6px 22px; } }
+
 /* How to buy, on one short line. */
 .steps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; gap: 6px; justify-content: space-between; font: 600 14px/1.15 var(--body); color: var(--ink-2); }
 .steps li { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -36,6 +46,9 @@
 #allChip { flex: none; }
 .chip-line { display: flex; align-items: center; gap: 8px; }
 .chip-line.second { margin-top: 8px; }
+.line-label { flex: none; font: 600 15px var(--display); color: var(--ink-2); }
+.ages-line .chips { padding-bottom: 3px; }
+.fchip.age { padding: 0 14px; font-weight: 600; min-width: 56px; justify-content: center; }
 .slider { position: relative; flex: 1; min-width: 0; }
 .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; padding: 2px 2px 5px; scroll-padding: 0 40px; }
 .chips::-webkit-scrollbar { display: none; }

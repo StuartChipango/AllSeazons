@@ -465,6 +465,17 @@ test('website traffic: the shop records visits, only the owner reads the report'
   await track({ ...base, kind: 'visit', visitor: 'v2', session: 's2', source: 'whatsapp', via: 'wa-status' });
   await track({ ...base, kind: 'toy', toy_code: 'abc1' });
   await track({ ...base, kind: 'whatsapp' });
+  // Buy taps, "My order" opens and searches (what was typed, and how many toys it found).
+  await track({ ...base, kind: 'buy', toy_code: 'abc1' });
+  await track({ ...base, kind: 'buy', toy_code: 'abc2' });
+  await track({ ...base, kind: 'basket' });
+  await track({ ...base, kind: 'search', term: '  Paw PATROL  ', found: 0 });
+  await track({ ...base, kind: 'search', term: 'paw patrol', found: 3 });
+  await track({ ...base, kind: 'search', term: 'scooter', found: 0, visitor: 'v2' });
+  // A phone number typed in the search box is never kept.
+  await track({ ...base, kind: 'search', term: 'call me 0977 123 456', found: 5 });
+  await track({ ...base, kind: 'search', term: '0977123456' });
+  await track({ ...base, kind: 'search', term: '   ' });
   // Rubbish is ignored, not stored.
   await track({ kind: 'hack', visitor: 'v1', session: 's1' });
   await track({ kind: 'visit', session: 's9' });
@@ -482,9 +493,15 @@ test('website traffic: the shop records visits, only the owner reads the report'
   await assert.rejects(call(asEmail('stock9@staff.allseazons.shop'), 'select traffic_report(7)'), /Only the owner/);
 
   const r = (await call(staff, 'select traffic_report(7) r')).r;
-  assert.deepEqual(r.totals, { visits: 2, visitors: 2, toy_views: 1, whatsapp: 1, orders: 1, sales: o.total, phones: 2, computers: 0 });
+  assert.deepEqual(r.totals, {
+    visits: 2, visitors: 2, toy_views: 1, buys: 2, buyers: 1, baskets: 1, basket_people: 1,
+    searches: 4, searches_none: 2, whatsapp: 1, orders: 1, sales: o.total, phones: 2, computers: 0,
+  });
   const fb = r.sources.find((x) => x.source === 'facebook');
-  assert.deepEqual({ ...fb }, { source: 'facebook', visits: 1, visitors: 1, toy_views: 1, whatsapp: 1, orders: 1, sales: o.total });
+  assert.deepEqual({ ...fb }, { source: 'facebook', visits: 1, visitors: 1, toy_views: 1, buys: 2, baskets: 1, whatsapp: 1, orders: 1, sales: o.total });
+  assert.deepEqual(r.terms.map((x) => [x.term, x.times, x.last_found]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), [['paw patrol', 2, 3], ['call me', 1, 5], ['scooter', 1, 0]].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
+  assert.deepEqual(r.terms_none.map((x) => x.term), ['scooter']);
+  assert.equal((await db.query(`select count(*)::int n from visits where term ~ '[0-9]{4}'`)).rows[0].n, 0);
   assert.equal(r.sources.find((x) => x.source === 'whatsapp').visits, 1);
   assert.equal(r.campaigns[0].campaign, 'xmas');
   assert.equal(r.toys[0].code, 'ABC1');

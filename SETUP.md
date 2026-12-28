@@ -67,7 +67,7 @@ In the old Google Sheet, **File → Download → CSV** for the Toys tab. In the 
 
 ## 6. See where website visitors come from
 
-Free, built in, no extra account. After running the latest `schema-paste.sql`, the shop counts each visit and where it came from: Facebook, WhatsApp, Instagram, TikTok, Google and other searches, posters and QR codes, other websites, or "Direct or unknown". It also counts what visitors did next: looked at a toy, tapped WhatsApp, placed an order (with the order's real total).
+Free, built in, no extra account. After running the latest `schema-paste.sql`, the shop counts each visit and where it came from: Facebook, WhatsApp, Instagram, TikTok, Google and other searches, posters and QR codes, other websites, or "Direct or unknown". It also counts what visitors did next: looked at a toy, tapped Buy, opened "My order", searched (the words and how many toys they found, never names or numbers), tapped WhatsApp, placed an order (with the order's real total).
 
 - Open it from the **Website visitors today** tile on Home (owner only).
 - **Use tracked links.** WhatsApp chats and status hide where a visitor came from, so they show as "Direct". On the Website visitors page, **Make a tracked link** gives links like `https://allseazons.shop/?src=wa-status` (WhatsApp status), `?src=fb` (Facebook posts), `?src=ig-bio` (Instagram bio), `?src=qr` (posters and the QR code at the shop). Add a promotion name to compare offers: `?src=fb&c=christmas`.

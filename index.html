@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>All Seazons Play · Toy shop in Lusaka · Pre-loved and new toys</title>
-  <meta name="description" content="Pre-loved and new toys from K30. Visit our toy shop on Lilayi Road, Lusaka, Monday to Saturday 8 to 6, or order on WhatsApp for pickup, Yango delivery or courier across Zambia.">
+  <meta name="description" content="Pre-loved and new toys from K20. Visit our toy shop on Lilayi Road, Lusaka, Monday to Saturday 8 to 6, or order on WhatsApp for pickup, Yango delivery or courier across Zambia.">
   <link rel="canonical" href="https://allseazons.shop/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="All Seazons Play">
   <meta property="og:url" content="https://allseazons.shop/">
   <meta property="og:title" content="All Seazons Play">
-  <meta property="og:description" content="Pre-loved and new toys from K30. Order on WhatsApp.">
+  <meta property="og:description" content="Pre-loved and new toys from K20. Order on WhatsApp.">
   <meta property="og:image" content="https://allseazons.shop/assets/img/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -47,6 +47,9 @@
   <link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
   <link rel="preload" href="assets/fonts/fredoka-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <!-- The first screen of toys: a small file, fetched while the page loads. -->
+  <link rel="preload" href="assets/data/first.json" as="fetch" crossorigin>
+  <link rel="preconnect" href="https://bibeeobkgrrrvvrwebpp.supabase.co" crossorigin>
   <link rel="stylesheet" href="assets/css/base.css">
   <link rel="stylesheet" href="assets/css/shop.css">
 </head>
@@ -54,7 +57,7 @@
   <div class="announce" id="announce" hidden></div>
 
   <header class="top">
-    <a class="brand" href="./" aria-label="All Seazons Play home"><img src="assets/img/logo.png" alt="All Seazons" width="120" height="63"></a>
+    <a class="brand" href="./" aria-label="All Seazons Play home"><picture><source srcset="assets/img/logo-300.webp" type="image/webp"><img src="assets/img/logo-300.png" alt="All Seazons" width="300" height="158" fetchpriority="high"></picture></a>
     <form class="search" role="search" action="javascript:void 0">
       <label class="sr-only" for="search">Search toys</label>
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
@@ -68,6 +71,18 @@
   </header>
 
   <main class="wrap">
+    <!-- Why parents can trust us, and the lowest price on sale (kept up to
+         date by tools/toy_pages.mjs and by the shop itself). -->
+    <section class="trust" aria-label="About the shop">
+      <p class="trust-head">Pre-loved and new toys <b id="fromPrice">from K20</b></p>
+      <ul class="trust-list">
+        <li><span aria-hidden="true">🏪</span>Real shop in Lilayi</li>
+        <li><span aria-hidden="true">🧼</span>Cleaned and checked</li>
+        <li><span aria-hidden="true">🚚</span>Delivery across Zambia</li>
+        <li><span aria-hidden="true">✅</span>Pay after we confirm</li>
+      </ul>
+    </section>
+
     <!-- How buying works, in one short line. -->
     <ol class="steps" aria-label="How to buy">
       <li><b>1</b>Tap <u>Buy</u></li>
@@ -90,8 +105,12 @@
           <button type="button" class="slide-arrow" data-scroller="who" aria-label="More choices" hidden>›</button>
         </div>
       </div>
+      <!-- Age up front: most parents shop by their child's age. -->
+      <div class="chip-line second ages-line">
+        <span class="line-label" id="agesLabel">Age</span>
+        <div class="chips" id="ages" role="group" aria-labelledby="agesLabel"></div>
+      </div>
       <div class="more-panel" id="moreChoices" hidden>
-        <div class="pick-group"><h3>Age</h3><div class="taps" data-pick="age"></div></div>
         <div class="pick-group"><h3>My budget</h3><div class="taps" data-pick="band"></div></div>
         <div class="pick-group"><h3>Used or new</h3><div class="taps" data-pick="condition"></div></div>
         <div class="pick-group"><h3>Show first</h3><div class="taps" data-pick="sort"></div></div>
@@ -114,7 +133,7 @@
   </button>
 
   <footer class="foot">
-    <img src="assets/img/logo.png" alt="" width="90" height="47">
+    <picture><source srcset="assets/img/logo-300.webp" type="image/webp"><img src="assets/img/logo-300.png" alt="" width="90" height="47" loading="lazy"></picture>
     <p>All Seazons Play · Lusaka, Zambia</p>
     <section class="visit" aria-labelledby="visitTitle">
       <h2 id="visitTitle">Visit our toy shop</h2>

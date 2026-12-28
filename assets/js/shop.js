@@ -44,28 +44,60 @@ function toast(text, bad = false) {
 
 // ---------------------------------------------------------------- data
 
-async function loadAll() {
-  if (!configured) {
-    $('#status').textContent = 'The shop is being set up. Please check back soon.';
-    return;
-  }
-  supabase.rpc('release_expired_holds').then(() => {}, () => {});
-  const [settings, towns, cats] = await Promise.all([
-    supabase.from('settings').select('*').eq('id', 1).maybeSingle(),
-    supabase.from('towns').select('*').eq('active', true).order('name'),
-    supabase.from('categories').select('name').order('sort'),
-  ]);
-  if (settings.data) state.settings = settings.data;
-  state.towns = towns.data || [];
-  state.categories = (cats.data || []).map((c) => c.name);
+function showSettings() {
   if (state.settings.announcement) {
     $('#announce').textContent = state.settings.announcement;
     $('#announce').hidden = false;
   }
   $('#footWa').href = waLink(state.settings.whatsapp_number, 'Hi All Seazons!');
   $('#topWa').href = $('#footWa').href;
-  await Promise.all([loadPromos(), loadToys()]);
-  openFromHash();
+}
+
+// The first screen of toys comes from a small file (assets/data/first.json,
+// remade every 30 minutes by tools/toy_pages.mjs), so a phone shows toys
+// before the whole catalogue has arrived. The live list then takes over.
+async function loadFirst() {
+  try {
+    const res = await fetch('assets/data/first.json');
+    if (!res.ok) return;
+    const first = await res.json();
+    if (state.toys.length || !first.toys?.length) return;
+    state.first = first;
+    state.partial = true;
+    state.toys = first.toys;
+    state.soldCount = first.sold ?? 0;
+    state.categories = first.categories || [];
+    state.promos = new Map((first.promos || []).map((p) => [p.id, p]));
+    if (first.whatsapp_number && !state.settings.whatsapp_number) state.settings.whatsapp_number = first.whatsapp_number;
+    if (first.announcement && !state.settings.announcement) state.settings.announcement = first.announcement;
+    showSettings();
+    render();
+  } catch { /* no file yet: the live list shows the toys */ }
+}
+
+async function loadAll() {
+  if (!configured) {
+    $('#status').textContent = 'The shop is being set up. Please check back soon.';
+    return;
+  }
+  loadFirst();
+  supabase.rpc('release_expired_holds').then(() => {}, () => {});
+  // Everything at once: settings, towns, toy types, promos and toys.
+  const meta = Promise.all([
+    supabase.from('settings').select('*').eq('id', 1).maybeSingle(),
+    supabase.from('towns').select('*').eq('active', true).order('name'),
+    supabase.from('categories').select('name').order('sort'),
+  ]).then(([settings, towns, cats]) => {
+    if (settings.data) state.settings = settings.data;
+    state.towns = towns.data || [];
+    if (cats.data?.length) state.categories = cats.data.map((c) => c.name);
+    showSettings();
+  });
+  const [, , ok] = await Promise.all([meta, loadPromos(), loadToys(columnsInUse, { draw: false })]);
+  if (!ok) return;
+  render();
+  if (!$('#toyDialog').open) openFromHash();
+  if (pendingSearch) trackSearch(pendingSearch);
 }
 
 // Columns the database may not have yet (until the latest schema is run):
@@ -89,7 +121,7 @@ async function loadSold() {
   soldLoaded = true;
 }
 
-async function loadToys(columns = columnsInUse) {
+async function loadToys(columns = columnsInUse, { draw = true } = {}) {
   const [live, soldCount] = await Promise.all([
     supabase.from('toys').select(columns).in('status', ['available', 'reserved'])
       .order('approved_at', { ascending: false, nullsFirst: false }).limit(2000),
@@ -97,16 +129,19 @@ async function loadToys(columns = columnsInUse) {
   ]);
   if (live.error?.code === '42703' && columns === TOY_COLUMNS) {
     columnsInUse = TOY_COLUMNS.split(',').filter((c) => !NEWER_COLUMNS.includes(c)).join(',');
-    return loadToys(columnsInUse);
+    return loadToys(columnsInUse, { draw });
   }
   if (live.error) {
-    $('#status').textContent = friendlyError(live.error);
-    return;
+    // The first screen stays if it showed; otherwise say what went wrong.
+    if (!state.partial) $('#status').textContent = friendlyError(live.error);
+    return false;
   }
   state.toys = live.data || [];
+  state.partial = false;
   state.soldCount = soldCount.count ?? state.sold.length;
   if (soldLoaded) await loadSold();
-  render();
+  if (draw) render();
+  return true;
 }
 
 let reloadTimer;
@@ -155,8 +190,9 @@ const likeIcon = (name) => (LIKE_ICONS.find(([re]) => re.test(name || '')) || [n
 const WHO = [
   { value: 'boy', label: 'Boy', icon: '👦', cls: 'boy' },
   { value: 'girl', label: 'Girl', icon: '👧', cls: 'girl' },
-  { value: 'baby', label: 'Baby', icon: '👶', cls: '' },
 ];
+// Ages sit up front, next to boy and girl. 0 to 2 is the baby choice.
+const AGE_CHIPS = AGES.map((a) => ({ value: a, label: a, long: `Age ${a === '9+' ? '9 and up' : a.replace('-', ' to ')}` }));
 const ageWords = (a) => (a === '9+' ? '9 and up' : String(a || '').replace('-', ' to '));
 const ageLabel = (a) => (a ? `Age ${ageWords(a)}` : '');
 const PICKS = {
@@ -169,11 +205,13 @@ const pressed = (a, b) => String(String(a) === String(b));
 
 function renderPicks() {
   const f = state.filter;
-  const extra = [f.age, f.condition].filter(Boolean).length + (f.budget ? 1 : 0) + (f.sort !== 'new' ? 1 : 0);
+  const extra = [f.condition].filter(Boolean).length + (f.budget ? 1 : 0) + (f.sort !== 'new' ? 1 : 0);
   const open = !$('#moreChoices').hidden;
   const who = WHO.map((w) => `<button type="button" class="fchip ${w.cls}" data-who="${w.value}" aria-pressed="${pressed(f.who, w.value)}"><span aria-hidden="true">${w.icon}</span>${w.label}</button>`).join('')
-    + `<button type="button" class="fchip more-chip" data-more-choices aria-expanded="${open}" aria-controls="moreChoices">Age, price${extra ? `<b class="badge">${extra}</b>` : ''}<span aria-hidden="true">${open ? '▴' : '▾'}</span></button>`;
+    + `<button type="button" class="fchip more-chip" data-more-choices aria-expanded="${open}" aria-controls="moreChoices">Price${extra ? `<b class="badge">${extra}</b>` : ''}<span aria-hidden="true">${open ? '▴' : '▾'}</span></button>`;
   if ($('#who').innerHTML !== who) $('#who').innerHTML = who;
+  const ages = AGE_CHIPS.map((a) => `<button type="button" class="fchip age" data-age="${a.value}" aria-pressed="${pressed(f.age, a.value)}" aria-label="${esc(a.long)}">${a.value === '0-2' ? '<span aria-hidden="true">👶</span>' : ''}${esc(a.label)}</button>`).join('');
+  if ($('#ages').innerHTML !== ages) $('#ages').innerHTML = ages;
   for (const box of document.querySelectorAll('[data-pick]')) {
     const key = box.dataset.pick === 'band' ? 'budget' : box.dataset.pick;
     const html = PICKS[key].map((o) => `<button type="button" class="tap" data-set-filter="${key}" data-value="${esc(o.value)}" aria-pressed="${pressed(f[key], o.value)}">${esc(o.label)}</button>`).join('');
@@ -185,7 +223,11 @@ function renderPicks() {
 function renderCats() {
   const counts = new Map();
   let all = 0;
-  for (const t of state.toys) {
+  if (state.partial && !isFiltered() && !state.filter.q && state.first?.cats) {
+    // First screen: the counts come with the small file.
+    for (const [c, n] of Object.entries(state.first.cats)) counts.set(c, n);
+    all = state.first.count;
+  } else for (const t of state.toys) {
     if (!matches(t, { ignoreCategory: true })) continue;
     all++;
     if (t.category) counts.set(t.category, (counts.get(t.category) || 0) + 1);
@@ -300,7 +342,7 @@ const TICK = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"
 // "Buy" puts the toy in "My order"; the same words everywhere.
 const addButton = (id, added) => `<button class="add ${added ? 'in-cart' : ''}" data-add="${id}">${added ? TICK + '<span>In my order</span>' : PLUS + '<span>Buy</span>'}</button>`;
 
-function cardHtml(t) {
+function cardHtml(t, i = 99) {
   const sold = t.status === 'sold';
   const hold = t.status === 'reserved';
   const promo = !sold && promoOf(t);
@@ -316,7 +358,7 @@ function cardHtml(t) {
       <button class="pic" data-open="${t.id}" aria-label="See ${esc(t.name)}${promo ? ', ' + esc(promo.label) : ''}">
         ${ribbon}<span class="cond ${t.condition === 'new' ? 'new' : ''}">${esc(CONDITIONS[t.condition] || 'Used')}</span>
         ${moreHtml(t)}
-        <img src="${esc(thumbUrl(t))}" alt="${esc(t.name)}" loading="lazy" decoding="async" width="480" height="480">
+        <img ${i < 4 ? `src="${esc(thumbUrl(t))}" fetchpriority="${i < 2 ? 'high' : 'auto'}"` : `data-src="${esc(thumbUrl(t))}"`} alt="${esc(t.name)}" decoding="async" width="480" height="480">
       </button>
       <div class="body">
         <div class="name">${esc(t.name)}</div>
@@ -340,6 +382,7 @@ const SHORT = 4;
 const PAGE = 24;
 const unfolded = new Map(); // section key -> how many cards a grid shows
 let sectionsHtml = '';
+const gridHtml = new Map(); // section key -> the cards it last drew
 
 function buildSections() {
   const f = state.filter;
@@ -381,7 +424,7 @@ function sectionHtml(s) {
     return `<section class="sec sold-sec" data-sec="sold" id="soldSec"><div class="sec-head"><h2><span aria-hidden="true">${s.icon}</span> ${esc(s.title)}</h2></div><p class="status">Loading…</p></section>`;
   }
   if (!n && !s.main) return '';
-  const count = s.sold ? state.soldCount ?? n : n;
+  const count = s.sold ? state.soldCount ?? n : s.key === 'all' && state.partial ? state.first.count : n;
   const shown = unfolded.get(s.key) || (s.main ? PAGE : SHORT);
   const share = s.share && s.toys.length ? '<button type="button" class="sec-btn" data-share-list>📤 Share</button>' : '';
   const toggle = s.clear ? `${share}<button type="button" class="sec-btn" data-clear>✕ Show all toys</button>`
@@ -392,8 +435,9 @@ function sectionHtml(s) {
   const note = s.note ? `<p class="sold-intro">${esc(s.note)}</p>` : '';
   if (!n) return `<section class="sec" data-sec="${esc(s.key)}">${head}${emptyHtml()}</section>`;
   return `<section class="sec" data-sec="${esc(s.key)}">${head}${note}
-    <div class="grid">${s.toys.slice(0, shown).map(cardHtml).join('')}</div>
-    ${n > shown && (s.main || unfolded.has(s.key)) ? `<button type="button" class="btn ghost block show-more" data-more="${esc(s.key)}">Show more toys (${n - shown} more)</button>` : ''}
+    <div class="grid">${s.toys.slice(0, shown).map((t, i) => cardHtml(t, s.main ? i : 99)).join('')}</div>
+    ${state.partial && s.main ? '<p class="status">Loading the rest of the toys…</p>'
+      : n > shown && (s.main || unfolded.has(s.key)) ? `<button type="button" class="btn ghost block show-more" data-more="${esc(s.key)}">Show more toys (${n - shown} more)</button>` : ''}
   </section>`;
 }
 
@@ -440,14 +484,50 @@ function render({ reset = false } = {}) {
   // Nothing changed (a background refresh): leave the page alone, so
   // pictures do not flicker and the lines keep their place.
   if (html !== sectionsHtml) {
-    $('#sections').innerHTML = html;
+    // A grid of the same cards keeps its pictures (no flash when the live
+    // list replaces the first screen); only the parts that changed are new.
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    for (const grid of tpl.content.querySelectorAll('.sec[data-sec] > .grid')) {
+      const key = grid.parentElement.dataset.sec;
+      const old = $('#sections').querySelector(`.sec[data-sec="${CSS.escape(key)}"] > .grid`);
+      if (old && gridHtml.get(key) === grid.innerHTML) grid.replaceWith(old);
+      gridHtml.set(key, grid.innerHTML);
+    }
+    $('#sections').replaceChildren(tpl.content);
     sectionsHtml = html;
     watchSold();
     watchMore();
+    watchPics();
   }
   $('#status').textContent = '';
+  renderFrom();
   renderCartCount();
   requestAnimationFrame(updateMoreBelow);
+}
+
+// "Toys from K20": the lowest price on sale right now, from the toys themselves.
+function renderFrom() {
+  const el = $('#fromPrice');
+  if (!el) return;
+  const prices = state.partial ? [state.first.lowest] : state.toys.filter((t) => t.status === 'available').map(effectivePrice);
+  const low = Math.min(...prices.filter((p) => p > 0));
+  if (Number.isFinite(low)) el.textContent = `from ${kwacha(low)}`;
+}
+
+// Card photos below the first four load as they come near the screen.
+// The browser's own lazy loading starts far ahead on a slow connection
+// (about 20 photos at once), which holds up the photos people can see.
+let picWatch;
+function watchPics() {
+  picWatch?.disconnect();
+  const pics = document.querySelectorAll('#sections img[data-src]');
+  const show = (img) => { img.src = img.dataset.src; img.removeAttribute('data-src'); };
+  if (!('IntersectionObserver' in window)) { pics.forEach(show); return; }
+  picWatch = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) { picWatch.unobserve(e.target); show(e.target); }
+  }, { rootMargin: '300px 0px' });
+  pics.forEach((img) => picWatch.observe(img));
 }
 
 // Sold toys are only fetched when someone scrolls down to them.
@@ -509,6 +589,7 @@ function scrollToSections() {
 }
 
 function renderCartCount() {
+  if (state.partial) return; // the toys in "My order" may not be on the first screen
   const lines = cartLines().filter((l) => l.toy && l.toy.status === 'available');
   const n = lines.reduce((s, c) => s + c.qty, 0);
   $('#cartCount').textContent = n;
@@ -529,7 +610,7 @@ function galleryHtml(t) {
   const slides = [{ url: photoUrl(t), type: 'image' }, ...(t.media || []).map((m) => ({ url: imageUrl(m.path), type: m.type }))];
   const slide = (s, i) => s.type === 'video'
     ? `<video src="${esc(s.url)}" controls playsinline preload="metadata" data-slide="${i}"></video>`
-    : `<img src="${esc(s.url)}" alt="${esc(t.name)}${i ? ` (photo ${i + 1})` : ''}" data-slide="${i}" ${i ? 'loading="lazy"' : ''}>`;
+    : `<img src="${esc(s.url)}" alt="${esc(t.name)}${i ? ` (photo ${i + 1})` : ''}" data-slide="${i}" ${i ? 'loading="lazy"' : `style="background:#f4eef1 center / cover no-repeat url('${esc(thumbUrl(t))}')"`}>`;
   if (slides.length === 1) return `<div class="gallery"><div class="slides">${slide(slides[0], 0)}</div></div>`;
   return `
     <div class="gallery">
@@ -590,8 +671,10 @@ function openToy(t) {
     slides.scrollTo({ left: target.offsetLeft - slides.offsetLeft, behavior: 'smooth' });
   });
   if (location.hash !== '#' + t.code) history.replaceState(null, '', '#' + t.code);
-  $('#toyDialog').showModal();
-  track('toy', { toy_code: t.code });
+  if (!$('#toyDialog').open) {
+    $('#toyDialog').showModal();
+    track('toy', { toy_code: t.code });
+  }
 }
 
 function openFromHash() {
@@ -607,6 +690,7 @@ function addToCart(id) {
   const t = findToy(id);
   if (!t || t.status !== 'available') return;
   if (!inCart(id)) {
+    track('buy', { toy_code: t.code });
     state.cart.push({ id, qty: 1 });
     save('as_cart', state.cart);
     $('#cartBtn').classList.remove('bump');
@@ -652,6 +736,7 @@ function cartTotals(lines) {
 function openCart() {
   if (state.step === 'done' && !state.lastOrder) state.step = 'cart';
   renderCart();
+  if (!$('#cartDialog').open) track('basket');
   $('#cartDialog').showModal();
   updateMoreBelow();
 }
@@ -924,6 +1009,12 @@ document.addEventListener('click', (e) => {
     unfolded.delete('pick');
     render({ reset: true });
     scrollToSections();
+  } else if (el.dataset.age !== undefined) {
+    state.catalog = null;
+    state.filter.age = state.filter.age === el.dataset.age ? '' : el.dataset.age;
+    unfolded.delete('pick');
+    render({ reset: true });
+    scrollToSections();
   } else if (el.dataset.who !== undefined) {
     state.catalog = null;
     state.filter.who = state.filter.who === el.dataset.who ? '' : el.dataset.who;
@@ -1031,7 +1122,23 @@ const searchBox = wireSearchBox($('#search'), (text) => {
   render({ reset: true });
   // The picture buttons fold away while searching: start at the results.
   if (Boolean(was) !== Boolean(state.filter.q) || text) scrollTo({ top: 0 });
+  if (text) trackSearch(text);
 }, { button: $('#searchGo') });
+
+// Counts each different search once per visit, with how many toys it found
+// (0 when no toy has the words), so the shop sees what parents look for.
+const searched = new Set();
+let pendingSearch = '';
+function trackSearch(text) {
+  const term = text.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!term || searched.has(term)) return;
+  // Until the whole list is in, the count would be too low: wait for it.
+  if (state.partial || !state.toys.length) { pendingSearch = text; return; }
+  pendingSearch = '';
+  searched.add(term);
+  const found = searchToys(state.toys.filter((t) => matches(t, { noSearch: true })), text);
+  track('search', { term, found: found.close ? 0 : found.toys.length });
+}
 
 $('#toyDialog').addEventListener('close', () => {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -1050,6 +1157,8 @@ for (const d of document.querySelectorAll('dialog')) d.addEventListener('close',
 // A link to one toy type or a catalog opens straight on it.
 const linked = readShopLink(location.search);
 Object.assign(state.filter, linked.filter);
+// Older links (and posts) used "baby"; it is the 0 to 2 age chip now.
+if (state.filter.who === 'baby') Object.assign(state.filter, { who: '', age: '0-2' });
 state.catalog = linked.catalog;
 loadAll().then(() => {
   if ((linked.catalog || Object.keys(linked.filter).length) && !location.hash) scrollToSections();

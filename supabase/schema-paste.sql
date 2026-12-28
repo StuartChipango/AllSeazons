@@ -1007,7 +1007,7 @@ $$;
 create table if not exists public.visits (
 id bigserial primary key,
 at timestamptz not null default now(),
-kind text not null check (kind in ('visit', 'toy', 'whatsapp', 'order')),
+kind text not null check (kind in ('visit', 'toy', 'whatsapp', 'order', 'buy', 'basket', 'search')),
 visitor text not null,
 session text not null,
 source text not null default 'direct',
@@ -1019,6 +1019,11 @@ toy_code text,
 order_code text,
 amount int
 );
+alter table public.visits drop constraint if exists visits_kind_check;
+alter table public.visits add constraint visits_kind_check
+check (kind in ('visit', 'toy', 'whatsapp', 'order', 'buy', 'basket', 'search'));
+alter table public.visits add column if not exists term text;
+alter table public.visits add column if not exists found int;
 create index if not exists visits_at_idx on public.visits (at);
 create index if not exists visits_session_idx on public.visits (session, at);
 create or replace function public._tag(p text, p_len int default 40) returns text
@@ -1033,8 +1038,10 @@ v_session text := public._tag(p->>'session');
 v_visitor text := public._tag(p->>'visitor');
 v_order public.orders;
 v_amount int;
+v_term text;
+v_found int;
 begin
-if v_kind is null or v_kind not in ('visit', 'toy', 'whatsapp', 'order') or v_session is null or v_visitor is null then
+if v_kind is null or v_kind not in ('visit', 'toy', 'whatsapp', 'order', 'buy', 'basket', 'search') or v_session is null or v_visitor is null then
 return;
 end if;
 if (select count(*) from public.visits where session = v_session and at > now() - interval '1 day') >= 300 then
@@ -1048,12 +1055,20 @@ return;
 end if;
 v_amount := v_order.subtotal;
 end if;
-insert into public.visits (kind, visitor, session, source, via, campaign, referrer, device, toy_code, order_code, amount)
+if v_kind = 'search' then
+v_term := nullif(left(btrim(regexp_replace(regexp_replace(lower(coalesce(p->>'term', '')),
+'[0-9][0-9 +-]{5,}', ' ', 'g'), '\s+', ' ', 'g')), 40), '');
+if v_term is null then
+return;
+end if;
+v_found := least(greatest(coalesce((p->>'found')::int, 0), 0), 9999);
+end if;
+insert into public.visits (kind, visitor, session, source, via, campaign, referrer, device, toy_code, order_code, amount, term, found)
 values (v_kind, v_visitor, v_session,
 coalesce(public._tag(p->>'source', 20), 'direct'), public._tag(p->>'via'), public._tag(p->>'campaign', 60),
 public._tag(p->>'referrer', 80), public._tag(p->>'device', 10),
-case when v_kind = 'toy' then upper(left(btrim(coalesce(p->>'toy_code', '')), 20)) end,
-v_order.code, v_amount);
+case when v_kind in ('toy', 'buy') then nullif(upper(left(btrim(coalesce(p->>'toy_code', '')), 20)), '') end,
+v_order.code, v_amount, v_term, v_found);
 if random() < 0.01 then
 delete from public.visits where at < now() - interval '400 days';
 end if;
@@ -1079,6 +1094,8 @@ select source,
 count(*) filter (where kind = 'visit') as visits,
 count(distinct visitor) filter (where kind = 'visit') as visitors,
 count(*) filter (where kind = 'toy') as toy_views,
+count(*) filter (where kind = 'buy') as buys,
+count(*) filter (where kind = 'basket') as baskets,
 count(*) filter (where kind = 'whatsapp') as whatsapp,
 count(*) filter (where kind = 'order') as orders,
 coalesce(sum(amount) filter (where kind = 'order'), 0) as sales
@@ -1107,6 +1124,11 @@ per_toy as (
 select v.toy_code as code, max(t.name) as name, count(*) as views
 from v left join public.toys t on t.code = v.toy_code
 where v.kind = 'toy' and v.toy_code is not null group by v.toy_code
+),
+per_term as (
+select v.term, count(*) as times, count(distinct visitor) as people,
+(array_agg(v.found order by v.at desc))[1] as last_found
+from v where v.kind = 'search' and v.term is not null group by v.term
 )
 select jsonb_build_object(
 'from', v_first, 'to', v_today,
@@ -1114,6 +1136,12 @@ select jsonb_build_object(
 'visits', count(*) filter (where kind = 'visit'),
 'visitors', count(distinct visitor) filter (where kind = 'visit'),
 'toy_views', count(*) filter (where kind = 'toy'),
+'buys', count(*) filter (where kind = 'buy'),
+'buyers', count(distinct visitor) filter (where kind = 'buy'),
+'baskets', count(*) filter (where kind = 'basket'),
+'basket_people', count(distinct visitor) filter (where kind = 'basket'),
+'searches', count(*) filter (where kind = 'search'),
+'searches_none', count(*) filter (where kind = 'search' and v.found = 0),
 'whatsapp', count(*) filter (where kind = 'whatsapp'),
 'orders', count(*) filter (where kind = 'order'),
 'sales', coalesce(sum(amount) filter (where kind = 'order'), 0),
@@ -1124,7 +1152,9 @@ from v),
 'vias', coalesce((select jsonb_agg(to_jsonb(x) order by x.visits desc) from (select * from per_via order by visits desc, orders desc limit 20) x), '[]'),
 'campaigns', coalesce((select jsonb_agg(to_jsonb(x) order by x.visits desc) from (select * from per_campaign order by visits desc limit 20) x), '[]'),
 'days', coalesce((select jsonb_agg(to_jsonb(x) order by x.day) from per_day x), '[]'),
-'toys', coalesce((select jsonb_agg(to_jsonb(x) order by x.views desc) from (select * from per_toy order by views desc limit 10) x), '[]')
+'toys', coalesce((select jsonb_agg(to_jsonb(x) order by x.views desc) from (select * from per_toy order by views desc limit 10) x), '[]'),
+'terms', coalesce((select jsonb_agg(to_jsonb(x) order by x.times desc) from (select * from per_term order by times desc, people desc limit 15) x), '[]'),
+'terms_none', coalesce((select jsonb_agg(to_jsonb(x) order by x.times desc) from (select * from per_term where per_term.last_found = 0 order by times desc limit 10) x), '[]')
 ) into v_out;
 return v_out;
 end;

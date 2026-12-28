@@ -30,7 +30,7 @@ jobs:
       - name: Save changes
         id: save
         run: |
-          git add -A t sitemap.xml
+          git add -A t sitemap.xml assets/data/first.json index.html
           if git diff --cached --quiet; then
             echo "changed=no" >> "$GITHUB_OUTPUT"
           else

@@ -90,8 +90,9 @@ async function uploadCanvas(path, canvas) {
 
 // The website's plain photo (no frame), made once per photo, plus a small
 // copy for the shop's toy cards. Returns { photo_path, thumb_path }.
-// Shop cards are about 180 px wide, on screens with 3 dots per px.
-const THUMB = 640;
+// Shop cards are about 175 px wide; 480 px stays sharp on most phones and is
+// about half the bytes of the old 640 px copy (first screen loads sooner).
+const THUMB = 480;
 function shrink(canvas, size = THUMB) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
@@ -101,7 +102,7 @@ function shrink(canvas, size = THUMB) {
   return c;
 }
 async function uploadThumb(toyId, canvas) {
-  const blob = await canvasBlob(shrink(canvas), 0.86);
+  const blob = await canvasBlob(shrink(canvas), 0.8);
   const path = `${toyId}/thumb-${Date.now()}.jpg`;
   const { error } = await supabase.storage.from('toys').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
   if (error) throw error;

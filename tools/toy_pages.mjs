@@ -2,7 +2,10 @@
 // shared on WhatsApp or Facebook shows that toy's picture, name and price.
 // The page sends people on to the toy in the shop (/#<code>).
 //
-// Also writes sitemap.xml so Google can find the shop and every toy.
+// Also writes sitemap.xml so Google can find the shop and every toy, and
+// assets/data/first.json: the first screen of toys, so a phone shows toys
+// before the whole catalogue has loaded (see loadFirst in assets/js/shop.js).
+// It also keeps the "from K.." price in index.html at the real lowest price.
 //
 // Run by .github/workflows/toy-pages.yml every 30 minutes. To run by hand:
 //   node tools/toy_pages.mjs
@@ -16,6 +19,11 @@ import { esc, kwacha, effectivePrice, toyPromo, CONDITIONS } from '../assets/js/
 export const SITE = 'https://allseazons.shop';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const COLUMNS = 'code,name,brand,condition,age_range,description,price,sale_price,status,image_path,photo_path,approved_at';
+// The same columns, in the same order, as the shop's own list (TOY_COLUMNS in
+// assets/js/shop.js), so the first screen and the live list draw the same cards.
+export const SHOP_COLUMNS = 'id,code,name,audience,condition,category,age_range,brand,description,price,sale_price,is_special,is_featured,quantity,status,image_path,photo_path,thumb_path,media,created_at,approved_at,sold_at,restocked_at,promo_id,promo_face';
+// Toys on the first screen: one "page" of the shop's grid.
+export const FIRST_COUNT = 24;
 
 // Only letters, digits and dashes, so a code can never step outside /t/.
 export const safeCode = (code) => (/^[A-Za-z0-9-]{1,40}$/.test(String(code ?? '')) ? String(code) : null);
@@ -101,10 +109,61 @@ async function readConfig() {
   return { url: pick('SUPABASE_URL'), key: pick('SUPABASE_ANON_KEY') };
 }
 
-async function fetchToys({ url, key }, columns = `${COLUMNS},promo_id`) {
+// The shop's own order: newest approved first, pinned toys on top, toys on
+// hold after the ones you can buy (as sorted() in assets/js/shop.js).
+export function shopOrder(toys) {
+  const list = [...toys].sort((a, b) => String(b.approved_at || '').localeCompare(String(a.approved_at || '')) || 0);
+  list.sort((a, b) => Boolean(b.is_featured) - Boolean(a.is_featured));
+  list.sort((a, b) => (a.status === 'reserved') - (b.status === 'reserved'));
+  return list;
+}
+
+// The lowest price a parent can pay today (sale prices count).
+export function lowestPrice(toys) {
+  const prices = toys.filter((t) => t.status === 'available').map(effectivePrice).filter((p) => p > 0);
+  return prices.length ? Math.min(...prices) : null;
+}
+
+export function firstScreen({ toys, categories = [], promos = [], settings = {}, sold = 0 }) {
+  const cats = {};
+  for (const t of toys) if (t.category) cats[t.category] = (cats[t.category] || 0) + 1;
+  return {
+    count: toys.length,
+    lowest: lowestPrice(toys),
+    sold,
+    cats,
+    categories,
+    promos: promos.map(({ id, label, theme, active }) => ({ id, label, theme, active })),
+    whatsapp_number: settings.whatsapp_number || '',
+    announcement: settings.announcement || '',
+    // promo_label is only for the toy pages; the shop works it out itself.
+    toys: shopOrder(toys).slice(0, FIRST_COUNT).map(({ promo_label: _, ...t }) => t),
+  };
+}
+
+// "from K30" in the page's description and first screen -> the real lowest price.
+export function withFromPrice(html, lowest) {
+  if (!lowest) return html;
+  return html.replace(/from K\d+/g, `from K${lowest}`);
+}
+
+async function fetchJson({ url, key }, pathAndQuery) {
+  const res = await fetch(`${url}/rest/v1/${pathAndQuery}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+  return res.ok ? res.json() : null;
+}
+
+async function soldCount({ url, key }) {
+  const res = await fetch(`${url}/rest/v1/toys?select=id&status=eq.sold&image_path=not.is.null`, {
+    method: 'HEAD', headers: { apikey: key, Authorization: `Bearer ${key}`, Prefer: 'count=exact', Range: '0-0' },
+  });
+  return Number(res.headers.get('content-range')?.split('/')[1]) || 0;
+}
+
+async function fetchToys({ url, key }, columns = SHOP_COLUMNS) {
   const q = `select=${columns}&status=in.(available,reserved)&order=approved_at.desc.nullslast&limit=2000`;
   const res = await fetch(`${url}/rest/v1/toys?${q}`, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
   // Before the promos update is in the database there is no promo_id yet.
+  if (res.status === 400 && columns === SHOP_COLUMNS) return fetchToys({ url, key }, `${COLUMNS},promo_id`);
   if (res.status === 400 && columns !== COLUMNS) return fetchToys({ url, key }, COLUMNS);
   if (!res.ok) throw new Error(`Could not read toys: HTTP ${res.status} ${await res.text()}`);
   return res.json();
@@ -134,6 +193,22 @@ export async function main() {
   // Toys no longer on sale lose their page; 404.html still sends old links to the shop.
   for (const name of await readdir(dir)) if (!keep.has(name)) await rm(path.join(dir, name), { recursive: true, force: true });
   await writeFile(path.join(ROOT, 'sitemap.xml'), sitemap(toys.filter((t) => keep.has(t.code))));
+  // The first screen needs the shop's own columns; an older database skips it.
+  if (toys.length && 'thumb_path' in toys[0]) {
+    const [settings, cats, sold] = await Promise.all([
+      fetchJson(cfg, 'settings?select=whatsapp_number,announcement&id=eq.1'),
+      fetchJson(cfg, 'categories?select=name&order=sort'),
+      soldCount(cfg),
+    ]);
+    const first = firstScreen({ toys, promos, sold, settings: settings?.[0] || {}, categories: (cats || []).map((c) => c.name) });
+    await mkdir(path.join(ROOT, 'assets/data'), { recursive: true });
+    await writeFile(path.join(ROOT, 'assets/data/first.json'), JSON.stringify(first));
+    const index = path.join(ROOT, 'index.html');
+    const html = await readFile(index, 'utf8');
+    const next = withFromPrice(html, first.lowest);
+    if (next !== html) await writeFile(index, next);
+    console.log(`Wrote first.json (${first.toys.length} toys, from K${first.lowest})`);
+  }
   console.log(`Wrote ${keep.size} toy pages and sitemap.xml`);
 }
 

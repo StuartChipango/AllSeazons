@@ -20,7 +20,7 @@ function sourceRows(sources) {
     <li class="src-row">
       <div class="src-top"><b>${esc(label(s.source))}</b><span>${plural(s.visitors, 'visitor')}</span></div>
       <i class="src-bar" style="width:${Math.max(3, (s.visitors / max) * 100)}%"></i>
-      <small>${plural(s.toy_views, 'toy look')} · ${plural(s.whatsapp, 'WhatsApp tap')} · ${plural(s.orders, 'order')}${s.sales ? ` (${kwacha(s.sales)})` : ''}</small>
+      <small>${plural(s.toy_views, 'toy look')} · ${plural(s.buys ?? 0, 'Buy tap')} · ${plural(s.whatsapp, 'WhatsApp tap')} · ${plural(s.orders, 'order')}${s.sales ? ` (${kwacha(s.sales)})` : ''}</small>
     </li>`).join('');
 }
 
@@ -30,6 +30,16 @@ function dayChart(list) {
   return `<div class="day-chart" role="img" aria-label="Visitors each day">${list.map((d) => `
     <span class="day" title="${esc(fmt(d.day))}: ${plural(d.visitors, 'visitor')}"><i style="height:${d.visitors ? Math.max(4, (d.visitors / max) * 100) : 0}%"></i></span>`).join('')}</div>
     <div class="day-axis"><span>${esc(fmt(list[0].day))}</span><span>busiest day: ${max} visitors</span><span>${esc(fmt(list.at(-1).day))}</span></div>`;
+}
+
+// Visitors -> Buy -> My order -> order, as bars with the share of visitors.
+function funnel(steps) {
+  const top = Math.max(1, steps[0][1]);
+  return `<ul class="src-list">${steps.map(([name, n]) => `
+    <li class="src-row">
+      <div class="src-top"><b>${esc(name)}</b><span>${n} (${Math.round((n / top) * 100)}%)</span></div>
+      <i class="src-bar" style="width:${Math.max(3, (n / top) * 100)}%"></i>
+    </li>`).join('')}</ul>`;
 }
 
 function table(rows, head) {
@@ -66,7 +76,7 @@ function wireLinkMaker(main) {
   $('#lmCopy', main).onclick = async () => {
     try { await navigator.clipboard.writeText(link()); toast('Link copied. Paste it into your post.'); } catch { toast('Press and hold the link to copy it.'); }
   };
-  $('#lmShare', main).onclick = () => navigator.share({ text: 'Quality toys from K30 at All Seazons Play: ' + link() }).catch(() => {});
+  $('#lmShare', main).onclick = () => navigator.share({ text: 'Quality pre-loved and new toys at All Seazons Play: ' + link() }).catch(() => {});
 }
 
 function countThisPhone() {
@@ -101,6 +111,11 @@ export async function show(main) {
       <div class="kpi"><div class="l">WhatsApp taps</div><div class="n">${t.whatsapp}</div></div>
       <div class="kpi"><div class="l">Website orders</div><div class="n">${t.orders}</div><div class="l">${kwacha(t.sales) || 'K0'}</div></div>
     </div>
+    ${'buys' in t ? `<section class="card-box" style="margin-top:12px"><h2>From visit to order</h2>
+      <p class="sub">How many people reached each step. Where the number drops most is the step to fix next.</p>
+      ${funnel([['Visitors', t.visitors], ['Tapped Buy', t.buyers], ['Opened My order', t.basket_people], ['Sent an order', t.orders]])}
+      <p class="sub" style="margin-top:8px">${plural(t.buys, 'Buy tap')} · ${plural(t.baskets, 'My order open')} · ${plural(t.searches, 'search', 'searches')}${t.searches_none ? `, ${t.searches_none} found nothing` : ''}</p>
+    </section>` : ''}
     <div class="two">
       <section class="card-box"><h2>Where visitors come from</h2>
         <p class="sub">Each place, and what its visitors did next</p>
@@ -112,6 +127,9 @@ export async function show(main) {
       </section>
       <section class="card-box"><h2>Which links and sites</h2><p class="sub">Your tracked links, apps and other websites</p>
         ${table(vias, ['From', 'Visits', 'Orders'])}</section>
+      ${r.terms ? `<section class="card-box"><h2>What parents searched for</h2>
+        <p class="sub">Searches that found no toys are worth stocking, or naming toys to match.</p>
+        ${table(r.terms.map((x) => [x.term, x.times, x.last_found === 0 ? 'none' : x.last_found]), ['Search', 'Times', 'Toys found'])}</section>` : ''}
       <section class="card-box"><h2>Most looked-at toys</h2>
         ${table(r.toys.map((x) => [`${x.name || 'Toy'} (${x.code})`, x.views]), ['Toy', 'Looks'])}</section>
       ${r.campaigns.length ? `<section class="card-box"><h2>Promotions</h2>
@@ -123,6 +141,7 @@ export async function show(main) {
       <p><b>Direct or unknown</b>: the address was typed, saved, or tapped in an app that hides where it came from (WhatsApp chats and status do this). Use tracked links to move these into the right place.</p>
       <p><b>Google and search</b>: people who searched and found the shop.</p>
       <p><b>WhatsApp taps</b>: taps on a "chat on WhatsApp" button. Orders sent from the checkout are counted under orders.</p>
+      <p><b>Buy taps</b>: toys put in "My order". <b>My order opens</b>: people who opened their order to finish it. <b>Searches</b>: each different search once per visit, with how many toys it found (no names or numbers are kept).</p>
       ${countThisPhone()}
     </details>`;
   wireLinkMaker(main);

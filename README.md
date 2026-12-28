@@ -24,7 +24,7 @@ assets/vendor/supabase.js     supabase-js 2.45.4, bundled
 supabase/schema.sql           tables, stock functions, security rules, storage
 supabase/functions/label-toy  AI labelling function
 tools/make_pack.py            builds a "Claude pack" (photos + labels.csv) when naming is done in chat
-tools/toy_pages.mjs           makes /t/<code>/ pages (toy link previews) and sitemap.xml; run every 30 min by .github/workflows/toy-pages.yml
+tools/toy_pages.mjs           makes /t/<code>/ pages (toy link previews), sitemap.xml and assets/data/first.json (the first screen of toys, shown before the full list loads); run every 30 min by .github/workflows/toy-pages.yml
 404.html                      sends toy links without a page yet to the shop
 tests/                        unit, database and end-to-end tests
 ```
@@ -50,4 +50,4 @@ PGURL=... PGRST_BIN=... node --test tests/e2e.test.mjs   # full flow in Chromium
 
 ## Brand logo
 
-`assets/img/logo.png` is the official All Seazons logo, exactly as the owner supplied it. Use this file wherever the logo appears and never change it (no recolouring, cropping, redrawing or re-tracing). The app icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `icon.svg`) are this same logo, only scaled, on the blue and pink background.
+`assets/img/logo.png` is the official All Seazons logo, exactly as the owner supplied it. Use this file wherever the logo appears and never change it (no recolouring, cropping, redrawing or re-tracing). `assets/img/logo-300.png` and `logo-300.webp` are the same logo scaled evenly to 300 px wide (no other change), so the shop's header loads 18 KB instead of 92 KB. The app icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `icon.svg`) are this same logo, only scaled, on the blue and pink background.
