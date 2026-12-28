@@ -434,7 +434,7 @@ async function socialPack(list, button, { category = '' } = {}) {
       files.push({ name: `000-cover${title ? `-${slugOf(title)}` : ''}.jpg`, data: cover.data });
       const link = title ? shopLink(new URL('../', location.href).href, { filter: { category: title } }) : new URL('../', location.href).href;
       captions.push([`000. Cover${title ? `: ${title}` : ''}`,
-        `${title || 'Our toys'} at All Seazons Play. ${cover.count} toy${cover.count === 1 ? '' : 's'} in the shop${cover.low ? `, from ${kwacha(cover.low)}` : ''}.`,
+        `${title || 'Our toys'} at All Seazons Play${cover.low ? `, from ${kwacha(cover.low)}` : ''}.`,
         'Delivery across Zambia at your cost. Order on WhatsApp 0762 750 240.',
         `See them all: ${link}`].join('\n'));
     } catch (e) {
