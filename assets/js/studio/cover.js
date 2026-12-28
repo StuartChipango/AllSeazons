@@ -136,138 +136,104 @@ function kicker(ctx, d) {
   return [d.count ? `${d.count} toy${d.count === 1 ? '' : 's'} in the shop` : '', d.from ? `from ${d.from}` : ''].filter(Boolean).join('  ·  ');
 }
 
-// 1. The arch: the priciest toy in a tall shop-window arch with a flat offset
-// in the partner colour (like the logo's pink and blue), the type in the
-// brand script over its edge, two more toys in circles.
+// The type as two lines in the brand display face: first line ink, second
+// white. Returns where the block ends.
+function headline(ctx, d, fonts, { x, top, maxW, size: start }) {
+  const words = headlineLines(d.title).filter(Boolean);
+  let size = start;
+  for (const w of words) size = Math.min(size, fit(ctx, 'script', w, start, maxW, fonts));
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  words.forEach((w, i) => {
+    font(ctx, 'script', size, fonts);
+    ctx.fillStyle = i ? '#ffffff' : INK;
+    ctx.fillText(w, x, top + size * 0.8 + i * size * 0.98);
+  });
+  return top + size * 0.8 + (words.length - 1) * size * 0.98;
+}
+// A photo with a thin white mat and a soft shadow, so photos taken on
+// different tables still sit together as one set.
+function matted(ctx, path, img, x, y, w, h, mat = 10) {
+  softShadow(ctx, () => { ctx.fillStyle = '#ffffff'; path(x, y, w, h); ctx.fill(); });
+  path(x + mat, y + mat, w - 2 * mat, h - 2 * mat);
+  fillPhoto(ctx, img, x + mat, y + mat, w - 2 * mat, h - 2 * mat);
+}
+// Sammy (yellow) shows up on both the pink and the blue band.
+const mascotFor = () => 'sammy';
+
+// 1. The grid: a calm editorial page on one 72 margin. The type, line and
+// from-price on the left; the priciest toy as one big photo and the next two
+// under it on the same grid; a partner-colour band at the foot with the
+// website, and Sammy peeking over it.
+function lookGrid(ctx, d, images, fonts) {
+  const bg = d.theme === 'pink' ? PINK_HEX : BLUE_HEX;
+  const band = d.theme === 'pink' ? BLUE_HEX : PINK_HEX;
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, S, S);
+  pattern(ctx, images, [[0, 0, 380, 0.16]]);
+  ctx.fillStyle = band; ctx.fillRect(0, 928, S, 152);
+  drawLogo(ctx, images.get('logo'), M, 64, 96);
+  // Photos: one big, two under it.
+  const gx = 486, gy = 72, gw = S - M - gx, big = 452, gap = 22;
+  const box = (x, y, w, h) => rrect(ctx, x, y, w, h, 40);
+  matted(ctx, box, d.cards[0]?.img, gx, gy, gw, big);
+  if (d.cards[0]?.price) pill(ctx, d.cards[0].price, gx + gw - 82, gy + big - 52, { size: 38, fonts });
+  const small = (gw - gap) / 2;
+  d.cards.slice(1, 3).forEach((c, i) => {
+    const x = gx + i * (small + gap), y = gy + big + gap;
+    matted(ctx, (a, b, w, h) => rrect(ctx, a, b, w, h, 32), c.img, x, y, small, small, 8);
+    if (c.price) pill(ctx, c.price, x + small - 60, y + small - 42, { size: 30, fonts });
+  });
+  // Type.
+  let y = headline(ctx, d, fonts, { x: M, top: 236, maxW: 380, size: 124 });
+  font(ctx, 500, 38, fonts); ctx.fillStyle = INK; ctx.textAlign = 'left';
+  for (const ln of wrapWords(ctx, d.line, 370)) { y += 62; ctx.fillText(ln, M, y); }
+  y += 56;
+  ctx.fillRect(M, y, 56, 6);
+  if (d.from) {
+    font(ctx, 500, 34, fonts); ctx.fillText('from', M, y + 72);
+    font(ctx, 700, 92, fonts); ctx.fillText(d.from, M - 4, y + 160);
+  }
+  if (d.count) { font(ctx, 600, 32, fonts); ctx.fillText(`${d.count} toys in the shop`, M, y + (d.from ? 214 : 72)); }
+  const m = images.get(`mascot:${mascotFor(band)}`);
+  if (m) { const h = 190; const w = (h * m.width) / m.height; ctx.drawImage(m, 330, 928 - h * 0.6, w, h); }
+  ctx.fillStyle = INK; ctx.textBaseline = 'middle';
+  font(ctx, 700, 42, fonts); ctx.textAlign = 'left'; ctx.fillText(d.site, M, 1004);
+  font(ctx, 500, 30, fonts); ctx.textAlign = 'right'; ctx.fillText(`Delivery across Zambia  ·  ${d.wa}`, S - M, 1006);
+}
+
+// 2. The arch: the priciest toy alone in a tall shop-window arch with a flat
+// offset in the partner colour (the logo's pink and blue), the from-price as
+// an ink seal on its corner, the next two toys as small circles on the left.
 function lookArch(ctx, d, images, fonts) {
   const bg = d.theme === 'pink' ? PINK_HEX : BLUE_HEX;
   const partner = d.theme === 'pink' ? BLUE_HEX : PINK_HEX;
   ctx.fillStyle = bg; ctx.fillRect(0, 0, S, S);
-  pattern(ctx, images, [[1080, 0, 420, 0.2], [0, 1080, 380, 0.14]]);
-  drawLogo(ctx, images.get('logo'), M, 58, 92);
-  // Hero arch.
-  const ax = 452, ay = 150, aw = 470, ah = 680;
-  ctx.fillStyle = partner; arch(ctx, ax + 24, ay + 24, aw, ah); ctx.fill();
-  softShadow(ctx, () => { ctx.fillStyle = '#ffffff'; arch(ctx, ax, ay, aw, ah); ctx.fill(); }, { blur: 50, y: 20, a: 0.14 });
-  arch(ctx, ax, ay, aw, ah); fillPhoto(ctx, d.cards[0]?.img, ax, ay, aw, ah);
-  if (d.cards[0]?.price) pill(ctx, d.cards[0].price, ax + aw - 70, ay + ah - 54, { size: 38, fonts });
-  // Two more toys in circles, tucked against the arch.
-  const circles = [[914, 214, 104], [960, 610, 88]];
-  d.cards.slice(1, 3).forEach((c, i) => {
-    const [cx, cy, r] = circles[i];
-    softShadow(ctx, () => { ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(cx, cy, r + 10, 0, Math.PI * 2); ctx.fill(); }, { blur: 30, y: 12, a: 0.16 });
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); fillPhoto(ctx, c.img, cx - r, cy - r, 2 * r, 2 * r);
-    if (c.price) pill(ctx, c.price, cx, cy + r + 8, { size: 28, fonts });
-  });
-  // The type in the brand script, over the arch's edge, with a halo in the
-  // background colour so it reads on the photo.
-  const [l1, l2] = headlineLines(d.title);
-  const words = [l1, l2].filter(Boolean);
-  let size = 150;
-  for (const w of words) size = Math.min(size, fit(ctx, 'script', w, 150, 600, fonts));
-  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.lineJoin = 'round';
-  const top = 420;
-  words.forEach((w, i) => {
-    const y = top + i * size * 0.95;
-    font(ctx, 'script', size, fonts);
-    ctx.strokeStyle = bg; ctx.lineWidth = size * 0.2; ctx.strokeText(w, M, y);
-    ctx.fillStyle = INK; ctx.fillText(w, M, y);
-  });
-  let y = top + (words.length - 1) * size * 0.95 + 76;
-  font(ctx, 500, 38, fonts); ctx.fillStyle = INK;
-  ctx.fillText(d.line, M, y);
-  // The from-price as a clean ink disc.
+  pattern(ctx, images, [[0, 1080, 380, 0.14]]);
+  drawLogo(ctx, images.get('logo'), M, 64, 96);
+  const ax = 520, ay = 72, aw = S - M - 22 - ax, ah = 790;
+  ctx.fillStyle = partner; arch(ctx, ax + 22, ay + 22, aw, ah, 40); ctx.fill();
+  matted(ctx, (x, y, w, h) => arch(ctx, x, y, w, h, 34), d.cards[0]?.img, ax, ay, aw, ah, 12);
+  if (d.cards[0]?.price) pill(ctx, d.cards[0].price, ax + aw - 84, ay + ah - 58, { size: 38, fonts });
   if (d.from) {
-    const cx = M + 92, cy = 760;
-    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(cx, cy, 92, 0, Math.PI * 2); ctx.fill();
+    const cx = ax + 8, cy = ay + ah - 40, r = 96;
+    softShadow(ctx, () => { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }, { blur: 24, y: 10, a: 0.2 });
     ctx.fillStyle = '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    font(ctx, 500, 30, fonts); ctx.fillText('from', cx, cy - 38);
-    fit(ctx, 700, d.from, 66, 150, fonts); ctx.fillText(d.from, cx, cy + 14);
+    font(ctx, 500, 30, fonts); ctx.fillText('from', cx, cy - 40);
+    fit(ctx, 700, d.from, 68, 150, fonts); ctx.fillText(d.from, cx, cy + 14);
   }
-  if (d.count) { ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; font(ctx, 600, 30, fonts); ctx.fillStyle = INK; ctx.fillText(`${d.count} toys in the shop`, M + 210, 760); }
-  ctx.fillStyle = 'rgba(35,31,32,.18)'; ctx.fillRect(M, 940, S - 2 * M, 2);
+  let y = headline(ctx, d, fonts, { x: M, top: 236, maxW: 400, size: 124 });
+  font(ctx, 500, 38, fonts); ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  for (const ln of wrapWords(ctx, d.line, 380)) { y += 62; ctx.fillText(ln, M, y); }
+  if (d.count) { font(ctx, 600, 32, fonts); ctx.fillText(`${d.count} toys in the shop`, M, y + 62); }
+  const r = 82;
+  d.cards.slice(1, 3).forEach((c, i) => {
+    const cx = M + r + 8 + i * (2 * r + 40), cy = 720;
+    matted(ctx, (x, yy, w) => { ctx.beginPath(); ctx.arc(x + w / 2, yy + w / 2, w / 2, 0, Math.PI * 2); }, c.img, cx - r - 8, cy - r - 8, 2 * r + 16, 2 * r + 16, 8);
+    if (c.price) pill(ctx, c.price, cx, cy + r + 14, { size: 28, fonts });
+  });
+  ctx.fillStyle = 'rgba(35,31,32,.2)'; ctx.fillRect(M, 940, S - 2 * M, 2);
   footer(ctx, d, fonts);
 }
 
-// 2. The grid: a calm editorial page. Type on the left, the priciest toy as
-// one big rounded photo and two smaller ones under it on the same grid, a
-// mascot peeking over the bottom band.
-function lookGrid(ctx, d, images, fonts) {
-  const bg = d.theme === 'pink' ? PINK_HEX : BLUE_HEX;
-  const partner = d.theme === 'pink' ? BLUE_HEX : PINK_HEX;
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, S, S);
-  pattern(ctx, images, [[0, 0, 380, 0.16]]);
-  // Bottom band in the partner colour.
-  ctx.fillStyle = partner; ctx.fillRect(0, 920, S, 160);
-  drawLogo(ctx, images.get('logo'), M, 64, 96);
-  // Photos on the right: one big, two under it.
-  const gx = 470, gy = 64, gw = S - M - gx, big = 450;
-  softShadow(ctx, () => { ctx.fillStyle = '#ffffff'; rrect(ctx, gx, gy, gw, big, 44); ctx.fill(); });
-  rrect(ctx, gx, gy, gw, big, 44); fillPhoto(ctx, d.cards[0]?.img, gx, gy, gw, big);
-  if (d.cards[0]?.price) pill(ctx, d.cards[0].price, gx + gw - 80, gy + big - 50, { size: 36, fonts });
-  const small = (gw - 24) / 2;
-  d.cards.slice(1, 3).forEach((c, i) => {
-    const x = gx + i * (small + 24), y = gy + big + 24;
-    softShadow(ctx, () => { ctx.fillStyle = '#ffffff'; rrect(ctx, x, y, small, small, 36); ctx.fill(); });
-    rrect(ctx, x, y, small, small, 36); fillPhoto(ctx, c.img, x, y, small, small);
-    if (c.price) pill(ctx, c.price, x + small - 62, y + small - 40, { size: 28, fonts });
-  });
-  // Type.
-  const [l1, l2] = headlineLines(d.title);
-  const words = [l1, l2].filter(Boolean);
-  let size = 112;
-  for (const w of words) size = Math.min(size, fit(ctx, 700, w, 112, 360, fonts));
-  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  const top = 330;
-  words.forEach((w, i) => { font(ctx, 700, size, fonts); ctx.fillStyle = i ? '#ffffff' : INK; ctx.fillText(w, M - 4, top + i * size * 0.98); });
-  let y = top + (words.length - 1) * size * 0.98 + 70;
-  font(ctx, 500, 38, fonts); ctx.fillStyle = INK; ctx.fillText(d.line, M, y);
-  ctx.fillStyle = INK; ctx.fillRect(M, y + 46, 64, 6);
-  font(ctx, 600, 34, fonts);
-  if (d.count) ctx.fillText(`${d.count} toys in the shop`, M, y + 118);
-  if (d.from) { font(ctx, 500, 34, fonts); ctx.fillText('from ', M, y + 172); const w0 = ctx.measureText('from ').width; font(ctx, 700, 56, fonts); ctx.fillText(d.from, M + w0, y + 176); }
-  // A mascot peeking over the band.
-  const m = images.get(`mascot:${d.mascot}`);
-  if (m) { const h = 210; const w = (h * m.width) / m.height; ctx.drawImage(m, 300, 920 - h * 0.62, w, h); }
-  footer(ctx, d, fonts, { y: 1010 });
-}
-
-// 3. The mosaic: a solid colour panel with the type in the brand script, and
-// the three priciest toys as a tidy mosaic (one tall, two square) that runs
-// off the right edge.
-function lookMosaic(ctx, d, images, fonts) {
-  const bg = d.theme === 'pink' ? PINK_HEX : BLUE_HEX;
-  const partner = d.theme === 'pink' ? BLUE_HEX : PINK_HEX;
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, S, S);
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, 440, S);
-  pattern(ctx, images, [[0, 1080, 420, 0.18]]);
-  ctx.fillStyle = partner; ctx.fillRect(440, 0, S - 440, S);
-  drawLogo(ctx, images.get('logo'), M, 64, 92);
-  const g = 18, x0 = 440 + 40, y0 = 40, w = S - x0 - 40, h = S - 80;
-  const colW = (w - g) / 2;
-  const tiles = [[x0, y0, colW, h], [x0 + colW + g, y0, colW, (h - g) / 2], [x0 + colW + g, y0 + (h - g) / 2 + g, colW, (h - g) / 2]];
-  d.cards.slice(0, 3).forEach((c, i) => {
-    const [x, y, tw, th] = tiles[i];
-    rrect(ctx, x, y, tw, th, 34); fillPhoto(ctx, c.img, x, y, tw, th);
-    if (c.price) pill(ctx, c.price, x + tw - 70, y + th - 46, { size: i ? 30 : 36, fonts });
-  });
-  const [l1, l2] = headlineLines(d.title);
-  const words = [l1, l2].filter(Boolean);
-  let size = 120;
-  for (const wd of words) size = Math.min(size, fit(ctx, 'script', wd, 120, 330, fonts));
-  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  words.forEach((wd, i) => { font(ctx, 'script', size, fonts); ctx.fillStyle = INK; ctx.fillText(wd, M, 380 + i * size * 0.95); });
-  let y = 380 + (words.length - 1) * size * 0.95 + 70;
-  font(ctx, 500, 34, fonts); ctx.fillStyle = INK;
-  for (const ln of wrapWords(ctx, d.line, 300)) { ctx.fillText(ln, M, y); y += 44; }
-  font(ctx, 600, 32, fonts);
-  if (d.count) ctx.fillText(`${d.count} toys in the shop`, M, y + 40);
-  if (d.from) { font(ctx, 700, 64, fonts); ctx.fillText(`from ${d.from}`, M, y + 120); }
-  ctx.textBaseline = 'middle';
-  font(ctx, 700, 34, fonts); ctx.fillText(d.site, M, 960);
-  font(ctx, 500, 26, fonts); ctx.fillText(`WhatsApp ${d.wa}`, M, 1004);
-  ctx.fillText('Delivery across Zambia', M, 1040);
-}
 function wrapWords(ctx, text, maxW) {
   const out = []; let line = '';
   for (const w of String(text).split(/\s+/)) { const t = line ? `${line} ${w}` : w; if (ctx.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; }
@@ -275,14 +241,13 @@ function wrapWords(ctx, text, maxW) {
   return out;
 }
 
-export const COVER_LOOKS = { arch: lookArch, grid: lookGrid, mosaic: lookMosaic };
+export const COVER_LOOKS = { grid: lookGrid, arch: lookArch };
 
 // cards: [{ img, price }] priciest first.
-export function drawCover(ctx, { look = 'arch', title, line, count, from, cards = [], theme, site = 'allseazons.shop', wa = '0762 750 240' }, images, fonts) {
+export function drawCover(ctx, { look = 'grid', title, line, count, from, cards = [], theme, site = 'allseazons.shop', wa = '0762 750 240' }, images, fonts) {
   const th = theme || coverTheme(title);
-  const d = { title, line: line || COVER_LINES[title] || DEFAULT_LINE, count, from, cards, theme: th, site, wa,
-    mascot: th === 'pink' ? 'winnie' : 'sammy' };
-  (COVER_LOOKS[look] || lookArch)(ctx, d, images, fonts);
+  const d = { title, line: line || COVER_LINES[title] || DEFAULT_LINE, count, from, cards, theme: th, site, wa };
+  (COVER_LOOKS[look] || lookGrid)(ctx, d, images, fonts);
 }
 
 let coverFonts;
