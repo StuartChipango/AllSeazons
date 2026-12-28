@@ -67,14 +67,6 @@ function render() {
       <label class="chip" style="gap:4px">Other K<input type="number" min="1" id="otherPrice" style="width:72px;min-height:28px;padding:2px 6px;border-width:1.5px" value="${shared.tiers.includes(opts.price) ? '' : opts.price}"></label>
     </div>
 
-    <div class="photo-tips" role="note">
-      <b>For a premium photo</b>
-      <span>White board behind and under the toy</span>
-      <span>Window daylight, no flash</span>
-      <span>Toy in the middle, filling the photo</span>
-      <a href="photo-guide.html">See the photo guide ›</a>
-    </div>
-
     <div id="queueArea">${listHtml()}</div>
 
     <details class="more-box" id="moreOpts" ${moreOpen ? 'open' : ''}><summary>More options</summary>

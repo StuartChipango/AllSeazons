@@ -178,6 +178,7 @@ function picturesHtml() {
   return `
     <section class="settings-section card-box" id="pictures">
       <h2>Photos and social media pictures</h2>
+      <p style="margin:0 0 10px"><a href="photo-guide.pdf" target="_blank" rel="noopener">Toy photo guide (PDF, for training)</a></p>
       <div class="field"><span>Social media pack quality</span>
         ${seg('pack', p.pack, [['best', 'Best (2160 × 2160, sharpest)'], ['standard', 'Standard (1080 × 1080, smaller files)']])}
         <small>Best draws every picture fresh from the original photo at double size. Instagram, Facebook and WhatsApp all take it.</small></div>
