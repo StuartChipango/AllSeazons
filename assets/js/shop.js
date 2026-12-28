@@ -872,7 +872,7 @@ function renderCart() {
       ${upsellHtml()}
       <div class="two-col">
         <label class="field"><span>Your name</span><input type="text" name="name" autocomplete="name" required value="${esc(c.name || '')}"></label>
-        <label class="field"><span>WhatsApp number <small>(optional)</small></span><input type="tel" name="phone" autocomplete="tel" inputmode="tel" placeholder="0977 123 456" value="${esc(c.phone || '')}"><small>We see it when you send.</small></label>
+        <label class="field"><span>WhatsApp number</span><input type="tel" name="phone" autocomplete="tel" inputmode="tel" placeholder="0977 123 456" value="${esc(c.phone || '')}"><small>Optional. We see it when you send.</small></label>
       </div>
       <div class="field"><span>How do you want to get your toys?</span>
         <div class="seg three">
