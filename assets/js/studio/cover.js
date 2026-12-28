@@ -42,13 +42,15 @@ export function headlineLines(title) {
   return [words.slice(0, cut).join(' '), words.slice(cut).join(' ')];
 }
 
-// Where the photo cards sit, by how many there are: [x, y, size, tilt].
-// The first (priciest) is the big one in front.
+// Where the photo cards sit, by how many there are: [x, y, size, tilt, and
+// where the price tag goes as a share of the size across and down]. The
+// first (priciest) is the big one in front; every card and tag stays inside
+// the picture.
 const SPOTS = {
-  1: [[730, 600, 500, 0.03]],
-  2: [[760, 560, 440, 0.035], [470, 770, 300, -0.07]],
-  3: [[760, 560, 430, 0.035], [470, 780, 290, -0.07], [960, 300, 230, 0.09]],
-  4: [[745, 560, 420, 0.035], [460, 790, 280, -0.07], [965, 300, 220, 0.09], [985, 820, 230, 0.07]],
+  1: [[720, 590, 500, 0.03, 0.3, 0.5]],
+  2: [[730, 560, 440, 0.035, 0.3, 0.5], [450, 790, 280, -0.07, 0.3, 0.5]],
+  3: [[720, 560, 430, 0.035, 0.3, 0.5], [445, 790, 270, -0.07, 0.3, 0.5], [930, 300, 220, 0.09, -0.25, -0.5]],
+  4: [[700, 560, 420, 0.035, 0.3, 0.5], [440, 790, 270, -0.07, 0.3, 0.5], [925, 300, 220, 0.09, -0.25, -0.5], [935, 805, 210, 0.07, -0.3, 0.5]],
 };
 
 const text = (o) => ({ id: uid(), kind: 'text', s: 1, font: 'round', size: 60, maxW: 900, ...o });
@@ -67,9 +69,9 @@ export function coverPage({ title, line, count, from, toys = [], theme, site = '
     { id: uid(), kind: 'deco', type: 'pattern', x: 0, y: 0, s: 1 },
     { id: uid(), kind: 'deco', type: 'spot', x: 0, y: 0, s: 1, cx: 740, cy: 560, r: 560 },
     { id: uid(), kind: 'deco', type: 'stage', x: 0, y: 0, s: 1, top: 925, rise: 130 },
-    ...order.flatMap(({ p: [x, y, size, tilt], toy }) => [
+    ...order.flatMap(({ p: [x, y, size, tilt, tx, ty], toy }) => [
       { id: uid(), kind: 'photo', s: 1, zoom: 1, px: 0, py: 0, radius: Math.round(size * 0.11), src: toy.src, x, y, w: size, h: size, tilt },
-      toy.price ? text({ text: toy.price, x: x + size * 0.3, y: y + size / 2 - 4, size: size > 300 ? 46 : 38, tilt: tilt * 0.6,
+      toy.price ? text({ text: toy.price, x: x + size * tx, y: y + size * ty - 4 * Math.sign(ty), size: size > 300 ? 46 : 38, tilt: tilt * 0.6,
         color: INK, box: { fill: '#f9bb16', pad: 14 } }) : null,
     ]),
     count ? text({ text: `${count} toy${count === 1 ? '' : 's'} in the shop`, x: left, y: 96, anchor: 'left', align: 'left', size: 34, maxW: 520,
