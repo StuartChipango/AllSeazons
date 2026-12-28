@@ -80,9 +80,11 @@ const GOLD = '#f6b400';
 // A little 3D lean per spot (skew across, skew down), so the tiles look
 // turned in the air rather than lying flat.
 // Mixed shapes, like a toy box: the big one a soft square, then a flower,
-// a circle and a star. The big one and the top right one pop out a little.
+// a circle and a star. POP (how far a toy rises out of its tile) is off:
+// reading the toy from an ordinary photo leaves bits of wall, so it waits
+// for proper cut-out photos.
 const SHAPES = ['square', 'flower', 'circle', 'star'];
-const POP = [0.12, 0, 0.1, 0];
+const POP = [0, 0, 0, 0];
 // Which way each small tile drifted in from (the big one is still).
 const TRAIL = [null, [1, -0.3], [-0.8, 0.7], [-0.9, -0.4]];
 const LEAN = [[-0.05, 0.03], [0.06, -0.025], [-0.04, 0.05], [0.05, 0.035]];
