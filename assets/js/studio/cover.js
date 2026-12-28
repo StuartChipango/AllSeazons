@@ -16,16 +16,16 @@ const uid = () => `c${(n++).toString(36)}`;
 // A short, honest line under the headline for each toy type.
 export const COVER_LINES = {
   'Learning Toys': 'Play that teaches.',
-  'Baby & Toddler': 'First toys for little hands.',
+  'Baby & Toddler': 'Toys for tiny hands.',
   'Cars & Vehicles': 'Ready, set, vroom!',
-  'Dolls & Accessories': 'Dress up and play pretend.',
+  'Dolls & Accessories': 'Dress up, play pretend.',
   'Action Figures': 'Heroes for every adventure.',
   'Soft Toys': 'Soft friends to hug.',
-  'Pretend Play': 'Little chefs, doctors and builders.',
+  'Pretend Play': 'Little chefs and doctors.',
   'Outdoor & Sports': 'Get them up and moving.',
-  'Puzzles & Games': 'Family game night, sorted.',
+  'Puzzles & Games': 'Game night, sorted.',
   'Building & Blocks': 'Build, stack, imagine.',
-  Books: 'Stories to share at bedtime.',
+  Books: 'Stories to share.',
 };
 const DEFAULT_LINE = 'Quality toys for less.';
 
@@ -77,9 +77,9 @@ export function coverPage({ title, line, count, from, toys = [], theme, site = '
     count ? text({ text: `${count} toy${count === 1 ? '' : 's'} in the shop`, x: left, y: 96, anchor: 'left', align: 'left', size: 34, maxW: 520,
       color: INK, box: { fill: '#ffffff', radius: 18, pad: 16 } }) : null,
     { id: uid(), kind: 'sticker', s: 1, src: 'logo', x: 930, y: 96, h: 104 },
-    text({ text: l1, x: left, y: 228, anchor: 'left', align: 'left', size: 104, maxW: 560, maxLines: 1, color: INK }),
-    l2 ? text({ text: l2, x: left, y: 340, anchor: 'left', align: 'left', size: 104, maxW: 560, maxLines: 1, color: '#ffffff', style: 'sticker', glow: INK, outline: INK }) : null,
-    text({ text: line || COVER_LINES[title] || DEFAULT_LINE, x: left, y: l2 ? 446 : 340, anchor: 'left', align: 'left', size: 40, font: 'soft', maxW: 400, color: INK, lh: 1.2 }),
+    text({ text: l1, x: left, y: 228, anchor: 'left', align: 'left', size: 104, maxW: 430, maxLines: 1, color: INK }),
+    l2 ? text({ text: l2, x: left, y: 340, anchor: 'left', align: 'left', size: 104, maxW: 430, maxLines: 1, color: '#ffffff', style: 'sticker', glow: INK, outline: INK }) : null,
+    text({ text: line || COVER_LINES[title] || DEFAULT_LINE, x: left, y: l2 ? 446 : 340, anchor: 'left', align: 'left', size: 40, font: 'soft', maxW: 410, color: INK, lh: 1.2 }),
     from ? { id: uid(), kind: 'badge', s: 1, shape: 'burst', x: 200, y: 640, r: 122, big: from, over: 'from', small: '', fill: '#f9bb16', color: INK, tilt: -0.1 } : null,
     text({ text: site, x: 540, y: 990, size: 60, maxW: 980, color: INK }),
     text({ text: `WhatsApp ${wa}  ·  Delivery across Zambia`, x: 540, y: 1045, size: 28, font: 'soft', maxW: 980, color: '#4a4356' }),
