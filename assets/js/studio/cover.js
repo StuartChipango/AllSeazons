@@ -407,149 +407,73 @@ export function drawTiles(ctx, { cards = [], from }) {
   if (from) blobTag(ctx, { x: 196, y: 650, k: 1.5, tilt: -0.1, top: 'from', words: from });
 }
 
-// ---------- soft plastic 3D type ----------
+// ---------- stacked 3D type ----------
 
 const BLUE_C = '#81b4cc';
 const PINK_C = '#f2cce5';
-// The sides of the letters: [deep, light], saturated so they never look grey.
-const SIDES = { '#81b4cc': ['#3d7694', '#6aa3bf'], '#f2cce5': ['#c06fa3', '#e0a6cc'] };
-function mix(a, b, t) {
-  const p = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const [x, y] = [p(a), p(b)];
-  return `rgb(${x.map((v, i) => Math.round(v + (y[i] - v) * t)).join(',')})`;
-}
-function shade(hex, f) {
-  const n = parseInt(hex.slice(1), 16);
-  const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f));
-  return `rgb(${c.join(',')})`;
-}
-
-// Words as chunky soft-plastic letters, like a toy's moulded name: a soft
-// shadow under them, a solid side in a deeper shade of the face colour, a
-// thin ink outline, and a face with a rounded bevel and a glossy top.
-// x is the left edge, y the baseline (1080 grid). Returns the width.
-function plasticText(ctx, words, x, y, size, { face = BLUE_C, side = SIDES[BLUE_C], depth = size * 0.13 } = {}) {
-  const k = unit(ctx);
+// Words in the flat stacked 3D style: a white face with an ink outline,
+// standing on solid layers of colour stepped back behind it (like cut paper
+// letters stacked up), each layer edged in ink. No gradients, no gloss.
+// x is the left edge, y the baseline. Returns the width.
+function stackedText(ctx, words, x, y, size, { face = '#ffffff', bands = [PINK_C, BLUE_C], step = size * 0.075 } = {}) {
   ctx.save();
   ctx.font = `700 ${size}px Fredoka, sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.lineJoin = 'round';
   const w = ctx.measureText(words).width;
-  const dx = 0.42;
-  // Soft shadow on the page.
-  ctx.save();
-  const far = 6000;
-  ctx.shadowColor = 'rgba(35,31,32,.28)';
-  ctx.shadowBlur = size * 0.14 * k;
-  ctx.shadowOffsetX = far * k;
-  ctx.shadowOffsetY = depth * 1.4 * k;
-  ctx.fillStyle = '#000';
-  ctx.fillText(words, x - far + depth * dx, y);
-  ctx.restore();
-  // Ink outline round the whole letter block.
+  const dx = 0.55, dy = 1;
+  const line = Math.max(2.5, size * 0.035);
+  const depth = step * bands.length;
+  const at = (d, draw) => draw(x + d * dx, y + d * dy);
+  // Outline round the whole stack.
   ctx.strokeStyle = INK;
-  ctx.lineWidth = size * 0.085;
-  for (let i = depth; i >= 0; i -= Math.max(1, depth / 10)) ctx.strokeText(words, x + i * dx, y + i);
-  // The side: deep at the back, lighter near the face.
-  const steps = Math.max(4, Math.round(depth));
-  for (let s = steps; s >= 1; s--) {
-    const i = (s / steps) * depth;
-    ctx.fillStyle = mix(side[1], side[0], s / steps);
-    ctx.fillText(words, x + i * dx, y + i);
+  ctx.lineWidth = line * 2;
+  for (let d = depth; d >= 0; d -= 1) at(d, (px, py) => ctx.strokeText(words, px, py));
+  // Each band, back to front, solid, with an ink line where it meets the next.
+  for (let k = bands.length - 1; k >= 0; k--) {
+    const from = step * (k + 1), to = step * k;
+    ctx.fillStyle = bands[k];
+    for (let d = from; d > to; d -= 0.75) at(d, (px, py) => ctx.fillText(words, px, py));
+    ctx.lineWidth = line;
+    at(to, (px, py) => ctx.strokeText(words, px, py));
   }
-  // The face, on its own canvas so the bevel and gloss stay inside the letters.
-  const pad = size * 0.2;
-  const W = w + 2 * pad;
-  const H = size * 1.5;
-  const c = document.createElement('canvas');
-  c.width = Math.ceil(W * k);
-  c.height = Math.ceil(H * k);
-  const g = c.getContext('2d');
-  g.scale(k, k);
-  g.font = ctx.font;
-  g.textBaseline = 'alphabetic';
-  const by = size * 1.1;
-  const top = by - size * 0.78;
-  const faceFill = g.createLinearGradient(0, top, 0, by);
-  faceFill.addColorStop(0, shade(face, 0.32));
-  faceFill.addColorStop(1, face);
-  g.fillStyle = faceFill;
-  g.fillText(words, pad, by);
-  g.globalCompositeOperation = 'source-atop';
-  // Rounded bevel: a darker rim at the bottom right, light at the top left.
-  g.fillStyle = face === '#ffffff' ? mix('#ffffff', side[1], 0.6) : shade(face, -0.22);
-  g.fillRect(0, 0, W, H);
-  g.filter = `blur(${size * 0.035 * k}px)`;
-  g.fillStyle = faceFill;
-  g.fillText(words, pad - size * 0.025, by - size * 0.04);
-  g.filter = 'none';
-  // Gloss on the upper half, and a fine highlight line near the top edge.
-  const gloss = g.createLinearGradient(0, top, 0, top + size * 0.5);
-  gloss.addColorStop(0, 'rgba(255,255,255,.75)');
-  gloss.addColorStop(0.55, 'rgba(255,255,255,.18)');
-  gloss.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gloss;
-  g.fillRect(0, top - size * 0.1, W, size * 0.5);
-  g.filter = `blur(${size * 0.012 * k}px)`;
-  g.fillStyle = 'rgba(255,255,255,.55)';
-  g.fillText(words, pad - size * 0.012, by - size * 0.012);
-  g.globalCompositeOperation = 'source-atop';
-  g.filter = 'none';
-  g.fillStyle = faceFill;
-  g.globalAlpha = 0.6;
-  g.fillText(words, pad + size * 0.01, by + size * 0.01);
-  g.globalAlpha = 1;
-  ctx.drawImage(c, x - pad, y - by, W, H);
+  // Face.
+  ctx.fillStyle = face;
+  ctx.fillText(words, x, y);
+  ctx.lineWidth = line;
+  ctx.strokeText(words, x, y);
   ctx.restore();
   return w;
 }
 
 function headline3D(ctx, { title, theme }) {
   const [l1, l2] = headlineLines(title);
-  // Letters in the page colour, standing on the blob of the other colour.
-  const face = theme === 'pink' ? PINK_C : BLUE_C;
+  // On the blue page the layers go pink then blue; on the pink page, blue then pink.
+  const bands = theme === 'pink' ? [BLUE_C, PINK_C] : [PINK_C, BLUE_C];
   ctx.save();
-  let size = 112;
-  ctx.font = `700 ${size}px Fredoka, sans-serif`;
+  let size = 116;
   for (const w of [l1, l2].filter(Boolean)) {
     while (size > 60 && (ctx.font = `700 ${size}px Fredoka, sans-serif`, ctx.measureText(w).width > 392)) size -= 4;
   }
   ctx.restore();
-  plasticText(ctx, l1, 66, 262, size, { face, side: SIDES[face] });
-  // Second line white, with sides in the same colour, so it pops off the blob.
-  if (l2) plasticText(ctx, l2, 66, 262 + size * 1.04, size, { face: '#ffffff', side: SIDES[face] });
+  stackedText(ctx, l1, 66, 256, size, { bands });
+  if (l2) stackedText(ctx, l2, 66, 256 + size * 1.08, size, { bands });
 }
 
-// The foot: the website as small plastic letters (blue "allseazons", pink
-// ".shop") and a pink and blue band with a soft wave for WhatsApp and
-// delivery.
+// The foot, on the white stage: the website, a fine line under it, then
+// WhatsApp and delivery.
 function footer3D(ctx, { site = 'allseazons.shop', wa = '0762 750 240' }) {
-  const dot = site.lastIndexOf('.');
-  const [a, b] = dot > 0 ? [site.slice(0, dot), site.slice(dot)] : [site, ''];
-  const size = 58;
   ctx.save();
-  ctx.font = `700 ${size}px Fredoka, sans-serif`;
-  const total = ctx.measureText(a + b).width;
-  ctx.restore();
-  let x = 540 - total / 2 - 4;
-  x += plasticText(ctx, a, x, 990, size, { face: BLUE_C, side: SIDES[BLUE_C], depth: 6 });
-  if (b) plasticText(ctx, b, x, 990, size, { face: PINK_C, side: SIDES[PINK_C], depth: 6 });
-  // Band: pink on the left, blue on the right, meeting in a soft wave.
-  const top = 1022;
-  ctx.fillStyle = PINK_C;
-  ctx.fillRect(0, top, 1080, 58);
-  ctx.fillStyle = BLUE_C;
-  ctx.beginPath();
-  ctx.moveTo(520, 1080);
-  ctx.bezierCurveTo(540, 1050, 520, top + 18, 560, top);
-  ctx.lineTo(1080, top); ctx.lineTo(1080, 1080); ctx.closePath(); ctx.fill();
   ctx.fillStyle = INK;
-  ctx.textBaseline = 'middle';
-  ctx.font = '700 28px Fredoka, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`WhatsApp ${wa}`, 270, top + 30);
-  ctx.fillText('Delivery across Zambia', 810, top + 30);
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = '700 58px Fredoka, sans-serif';
+  ctx.fillText(site, 540, 1000);
+  ctx.fillRect(540 - 300, 1018, 600, 3);
+  ctx.font = '500 28px Fredoka, sans-serif';
+  ctx.fillStyle = '#4a4356';
+  ctx.fillText(`WhatsApp ${wa}  ·  Delivery across Zambia`, 540, 1058);
   ctx.restore();
 }
 
