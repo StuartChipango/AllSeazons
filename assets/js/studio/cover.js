@@ -18,7 +18,7 @@ export const COVER_LINES = {
   'Learning Toys': 'Play that teaches.',
   'Baby & Toddler': 'Toys for tiny hands.',
   'Cars & Vehicles': 'Ready, set, vroom!',
-  'Dolls & Accessories': 'Dress up, play pretend.',
+  'Dolls & Accessories': 'Dress up and play.',
   'Action Figures': 'Heroes for every adventure.',
   'Soft Toys': 'Soft friends to hug.',
   'Pretend Play': 'Little chefs and doctors.',
