@@ -75,6 +75,7 @@ async function loadFirst() {
     if (first.announcement && !state.settings.announcement) state.settings.announcement = first.announcement;
     showSettings();
     render();
+    autoFinder();
   } catch { /* no file yet: the live list shows the toys */ }
 }
 
@@ -100,6 +101,7 @@ async function loadAll() {
   if (!ok) return;
   render();
   if (!$('#toyDialog').open) openFromHash();
+  autoFinder();
   if (pendingSearch) trackSearch(pendingSearch);
 }
 
@@ -278,8 +280,7 @@ function describe() {
   return parts.join(' ') + (more.length ? `, ${more.join(', ')}` : '');
 }
 
-function matches(t, { ignoreCategory = false, noSearch = false } = {}) {
-  const f = state.filter;
+function matches(t, { ignoreCategory = false, noSearch = false } = {}, f = state.filter) {
   // Toys for boys and girls suit both, so they show for either.
   if (f.who === 'boy' && !['boys', 'neutral'].includes(t.audience)) return false;
   if (f.who === 'girl' && !['girls', 'neutral'].includes(t.audience)) return false;
@@ -379,6 +380,7 @@ function renderTop() {
   const searching = Boolean(state.filter.q);
   $('#choose').hidden = searching;
   $('.steps').hidden = searching;
+  $('#finderOpen').hidden = searching;
 }
 
 // ---- Sections: plain grids that grow downwards; nothing to swipe.
@@ -415,6 +417,7 @@ function buildSections() {
       { key: 'more', title: 'More toys in the shop', icon: '🎁', toys: sorted(rest) },
     ];
   }
+  if (state.found && isFiltered()) return finderSections(list, soldSection);
   if (isFiltered()) return [{ key: 'pick', share: true, title: describe(), icon: f.category ? likeIcon(f.category) : '🎁', toys: list, main: true, clear: true }, soldSection];
   const sections = [];
   sections.push({ key: 'all', title: 'All toys', icon: '🎁', toys: list, main: true });
@@ -430,16 +433,18 @@ function sectionHtml(s) {
   }
   if (!n && !s.main) return '';
   const count = s.sold ? state.soldCount ?? n : s.key === 'all' && state.partial ? state.first.count : n;
-  const shown = unfolded.get(s.key) || (s.main ? PAGE : SHORT);
+  const shown = unfolded.get(s.key) || s.start || (s.main ? PAGE : SHORT);
   const share = s.share && s.toys.length ? '<button type="button" class="sec-btn" data-share-list>📤 Share</button>' : '';
   const toggle = s.clear ? `${share}<button type="button" class="sec-btn" data-clear>✕ Show all toys</button>`
     : s.main ? ''
     : unfolded.has(s.key) ? `<button type="button" class="sec-btn" data-fold="${esc(s.key)}">Show less</button>`
     : n > SHORT ? `<button type="button" class="sec-btn" data-unfold="${esc(s.key)}">See all ${count} ›</button>` : '';
-  const head = `<div class="sec-head"><h2><span aria-hidden="true">${s.icon}</span> ${esc(s.title)} <small>${count} ${count === 1 ? 'toy' : 'toys'}</small></h2>${toggle}</div>`;
+  const small = s.noCount ? '' : ` <small>${count} ${count === 1 ? 'toy' : 'toys'}</small>`;
+  const head = `<div class="sec-head"><h2><span aria-hidden="true">${s.icon}</span> ${esc(s.title)}${small}</h2>${toggle}</div>`;
+  const sub = s.sub ? `<p class="sec-sub"><span>${esc(s.sub)}</span><button type="button" class="sec-change" data-finder-open>Change</button></p>` : '';
   const note = s.note ? `<p class="sold-intro">${esc(s.note)}</p>` : '';
-  if (!n) return `<section class="sec" data-sec="${esc(s.key)}">${head}${emptyHtml()}</section>`;
-  return `<section class="sec" data-sec="${esc(s.key)}">${head}${note}
+  if (!n) return `<section class="sec" data-sec="${esc(s.key)}">${head}${sub}${s.empty || emptyHtml()}</section>`;
+  return `<section class="sec" data-sec="${esc(s.key)}">${head}${sub}${note}
     <div class="grid">${s.toys.slice(0, shown).map((t, i) => cardHtml(t, s.main ? i : 99)).join('')}</div>
     ${state.partial && s.main ? '<p class="status">Loading the rest of the toys…</p>'
       : n > shown && (s.main || unfolded.has(s.key)) ? `<button type="button" class="btn ghost block show-more" data-more="${esc(s.key)}">Show more toys (${n - shown} more)</button>` : ''}
@@ -506,6 +511,7 @@ function render({ reset = false } = {}) {
     watchPics();
   }
   $('#status').textContent = '';
+  if ($('#finderDialog').open) renderFinder();
   renderFrom();
   renderCartCount();
   requestAnimationFrame(updateMoreBelow);
@@ -1024,6 +1030,194 @@ async function copyText(text, button) {
 // --------------------------------------------------------------- events
 
 // Taps on any "chat on WhatsApp" link (not the order itself, counted above).
+
+// ------------------------------------------------------------ toy finder
+// Three quick taps (age, boy or girl, budget) take a parent straight to the
+// toys that fit. It opens by itself once per phone, on the first visit, and
+// asks only what the link did not already say: the learning toys ad link
+// (?cat=Learning+Toys) keeps its toy type. Closing it is remembered, so a
+// parent who said no is not asked again; the button on the first screen
+// opens it any time.
+const FINDER_SEEN = 'as_finder';
+const FINDER_ASKS = {
+  age: {
+    title: 'How old is your child?',
+    options: [
+      { value: '0-2', label: '0 to 2', sub: 'Babies and toddlers', icon: '👶' },
+      { value: '3-5', label: '3 to 5', sub: 'Little learners', icon: '🧸' },
+      { value: '6-8', label: '6 to 8', sub: 'Big kids', icon: '🚲' },
+      { value: '9+', label: '9 and up', sub: 'Older kids', icon: '🎮' },
+    ],
+  },
+  who: {
+    title: 'Is it for a boy or a girl?',
+    options: [
+      { value: 'boy', label: 'Boy', icon: '👦', cls: 'boy' },
+      { value: 'girl', label: 'Girl', icon: '👧', cls: 'girl' },
+      { value: '', label: 'Either', sub: 'Show toys for any child', icon: '🌈' },
+    ],
+  },
+  budget: {
+    title: 'What would you like to spend?',
+    options: [
+      { value: '50', label: 'Up to K50', text: 'K50' },
+      { value: '100', label: 'Up to K100', text: 'K100' },
+      { value: '200', label: 'Up to K200', text: 'K200' },
+      { value: '0', label: 'Any price', sub: 'Show me everything', icon: '✨' },
+    ],
+  },
+};
+const finder = { asks: [], step: 0, picks: {}, done: false };
+
+// The link may already say the age, who or budget; ask only for the rest.
+function finderAsks(all) {
+  const f = state.filter;
+  if (all) return ['age', 'who', 'budget'];
+  return ['age', 'who', 'budget'].filter((k) => (k === 'budget' ? !f.budget : !f[k]));
+}
+
+function autoFinder() {
+  if (finder.tried) return;
+  finder.tried = true;
+  if (load(FINDER_SEEN, null)) return;
+  if (location.hash || state.catalog || state.filter.q) return;
+  if (!finderAsks(false).length) return;
+  // A moment for the shop to show behind it first.
+  setTimeout(() => {
+    if (document.querySelector('dialog[open]')) return;
+    openFinder({ all: false });
+  }, 600);
+}
+
+function openFinder({ all }) {
+  finder.asks = finderAsks(all);
+  if (!finder.asks.length) finder.asks = ['age', 'who', 'budget'];
+  finder.step = 0;
+  finder.picks = {};
+  finder.done = false;
+  renderFinder();
+  const d = $('#finderDialog');
+  if (!d.open) d.showModal();
+}
+
+// The filter the parent has made so far, for the counts on each choice.
+function finderDraft(extra = {}) {
+  const draft = { ...state.filter, q: '', ...finder.picks, ...extra };
+  draft.budget = Number(draft.budget) || 0;
+  return draft;
+}
+function finderCount(draft) {
+  return state.toys.filter((t) => t.status !== 'sold' && matches(t, { noSearch: true }, draft)).length;
+}
+
+function renderFinder() {
+  const key = finder.asks[finder.step];
+  const ask = FINDER_ASKS[key];
+  if (!ask) return;
+  const counted = !state.partial && state.toys.length > 0;
+  const toyWord = (n) => `${n} ${n === 1 ? 'toy' : 'toys'}`;
+  const options = ask.options.map((o) => {
+    const n = counted ? finderCount(finderDraft({ [key]: key === 'budget' ? Number(o.value) : o.value })) : null;
+    // A choice with no toys at all would be a dead end: leave it out.
+    // "Either" and "Any price" always stay.
+    if (n === 0 && o.value && o.value !== '0') return '';
+    const sub = [o.sub, n != null ? toyWord(n) : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="fopt ${o.cls || ''}" data-finder-pick="${key}" data-value="${esc(o.value)}">
+      <span class="fopt-icon${o.text ? ' txt' : ''}" aria-hidden="true">${o.text ? esc(o.text) : o.icon}</span>
+      <span class="fopt-words"><b>${esc(o.label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>
+      <span class="fopt-go" aria-hidden="true">›</span>
+    </button>`;
+  }).join('');
+  const total = finder.asks.length;
+  const dots = finder.asks.map((_, i) => `<i class="${i < finder.step ? 'done' : i === finder.step ? 'now' : ''}"></i>`).join('');
+  const cat = state.filter.category;
+  const kicker = cat ? `${cat} · ${total === 1 ? 'one quick tap' : `${total} quick taps`}` : `Find the right toy in ${total === 1 ? 'one tap' : `${total} taps`}`;
+  const html = `
+    <div class="finder-top">
+      ${finder.step ? '<button type="button" class="finder-back" data-finder-back>‹ Back</button>' : '<span></span>'}
+      <span class="finder-dots" role="img" aria-label="Question ${finder.step + 1} of ${total}">${dots}</span>
+      <button type="button" class="close" data-close aria-label="Close">×</button>
+    </div>
+    <div class="inner finder-inner">
+      <img class="mascot finder-mascot" src="assets/img/mascots/winnie.webp" alt="" width="74" height="110" decoding="async">
+      <p class="finder-kicker">${esc(kicker)}</p>
+      <h2 id="finderTitle">${esc(ask.title)}</h2>
+      <div class="finder-opts">${options}</div>
+      <button type="button" class="finder-skip" data-finder-skip>Skip, show me all the toys</button>
+    </div>`;
+  const body = $('#finderBody');
+  if (body.innerHTML !== html) body.innerHTML = html;
+}
+
+function finderPick(key, value) {
+  finder.picks[key] = key === 'budget' ? Number(value) : value;
+  if (finder.step < finder.asks.length - 1) {
+    finder.step++;
+    renderFinder();
+    $('#finderDialog').scrollTop = 0;
+    return;
+  }
+  finder.done = true;
+  $('#finderDialog').close();
+}
+
+// Closing applies what the parent picked so far (taps are never lost), and
+// is remembered on this phone so the finder does not open by itself again.
+$('#finderDialog').addEventListener('close', () => {
+  save(FINDER_SEEN, finder.done ? 'done' : 'closed');
+  const picks = finder.picks;
+  finder.picks = {};
+  if (!Object.keys(picks).length) return;
+  Object.assign(state.filter, picks, { q: '' });
+  state.catalog = null;
+  state.found = true;
+  searchBox.set('');
+  unfolded.delete('pick');
+  render({ reset: true });
+  scrollToSections();
+});
+
+// Results after the finder: the toys that match on top, more for the same
+// age under them. When nothing matches, say so kindly and show the closest.
+function finderSections(list, soldSection) {
+  const f = state.filter;
+  const sub = describe();
+  const n = list.length;
+  const ageWord = f.age ? `age ${ageWords(f.age)}` : '';
+  if (n) {
+    const inList = new Set(list.map((t) => t.id));
+    const rest = sorted(state.toys.filter((t) => !inList.has(t.id) && (!f.age || t.age_range === f.age)));
+    return [
+      { key: 'pick', share: true, clear: true, main: true, noCount: true, icon: '🎯', sub,
+        title: state.partial ? 'Toys that match' : `${n} ${n === 1 ? 'toy matches' : 'toys match'}`, toys: list },
+      { key: 'rest', title: ageWord ? `More toys for ${ageWord}` : 'More toys in the shop', icon: '🎁', toys: rest, start: 8 },
+      soldSection,
+    ];
+  }
+  if (state.partial) {
+    return [{ key: 'pick', main: true, clear: true, noCount: true, icon: '🎯', sub, title: 'Toys that match', toys: [] }];
+  }
+  // Closest first: any price, then any child, then any kind of toy.
+  const tries = [{ budget: 0 }, { budget: 0, who: '' }, { budget: 0, who: '', category: '' }];
+  let near = [];
+  for (const t of tries) {
+    near = state.toys.filter((toy) => matches(toy, { noSearch: true }, { ...f, ...t, q: '' }));
+    if (near.length) break;
+  }
+  near.sort((a, b) => effectivePrice(a) - effectivePrice(b));
+  const what = sub.charAt(0).toLowerCase() + sub.slice(1);
+  const link = waLink(state.settings.whatsapp_number, `Hi All Seazons! I'm looking for ${what}. Do you have anything?`);
+  const empty = `<div class="nothing finder-none">
+    <p>Nothing fits all of that today. Here are the closest toys we have, and new toys come in every week.</p>
+    <a class="btn wa block big" href="${esc(link)}" target="_blank" rel="noopener">Ask us to look out for one</a>
+  </div>`;
+  return [
+    { key: 'pick', main: true, clear: true, noCount: true, icon: '🎯', sub, title: 'No exact match today', toys: [], empty },
+    { key: 'near', title: 'Closest to what you asked for', icon: '💡', toys: near, start: 8 },
+    soldSection,
+  ];
+}
+
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href^="https://wa.me"]');
   if (a && a.id !== 'waGo') track('whatsapp');
@@ -1053,6 +1247,24 @@ document.addEventListener('click', (e) => {
     shareList();
     return;
   }
+  if (el.id === 'finderOpen' || el.dataset.finderOpen !== undefined) {
+    openFinder({ all: true });
+    return;
+  }
+  if (el.dataset.finderPick) {
+    finderPick(el.dataset.finderPick, el.dataset.value);
+    return;
+  }
+  if (el.dataset.finderBack !== undefined) {
+    finder.step = Math.max(0, finder.step - 1);
+    renderFinder();
+    return;
+  }
+  if (el.dataset.finderSkip !== undefined) {
+    finder.picks = {};
+    $('#finderDialog').close();
+    return;
+  }
   if (el.dataset.cat !== undefined) {
     state.catalog = null;
     state.filter.category = state.filter.category === el.dataset.cat ? '' : el.dataset.cat;
@@ -1079,6 +1291,7 @@ document.addEventListener('click', (e) => {
   } else if (el.dataset.clear !== undefined) {
     Object.assign(state.filter, { who: '', category: '', age: '', condition: '', budget: 0, sort: 'new', q: '' });
     state.catalog = null;
+    state.found = false;
     searchBox.set('');
     render({ reset: true });
     $('#moreChoices').hidden = true;

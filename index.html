@@ -91,6 +91,14 @@
       <li><b>3</b>Then pay</li>
     </ol>
 
+    <!-- The toy finder: three quick taps (age, boy or girl, budget). It also
+         opens by itself once on a parent's first visit. -->
+    <button type="button" class="finder-open" id="finderOpen">
+      <img class="mascot" src="assets/img/mascots/winnie.webp" alt="" width="40" height="60" decoding="async">
+      <span class="finder-open-words"><b>Find a toy for my child</b><small>3 quick taps: age, boy or girl, budget</small></span>
+      <span class="finder-open-go" aria-hidden="true">›</span>
+    </button>
+
     <!-- Small filters: "All toys" stays put, the toy types slide sideways. -->
     <section class="choose" id="choose" aria-label="Find a toy">
       <div class="chip-line">
@@ -156,6 +164,11 @@
   <dialog class="sheet" id="toyDialog" aria-labelledby="toyTitle">
     <button class="close" data-close aria-label="Close">×</button>
     <div id="toyBody"></div>
+  </dialog>
+
+  <!-- Toy finder -->
+  <dialog class="sheet finder" id="finderDialog" aria-labelledby="finderTitle">
+    <div id="finderBody"></div>
   </dialog>
 
   <!-- Cart and checkout -->
