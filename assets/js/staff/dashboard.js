@@ -118,7 +118,7 @@ export async function show(main) {
       ${bk ? `<a class="kpi" href="#books"><div class="l">Books this month</div><div class="n">${bk.profit < 0 ? '−' : ''}${kwacha(Math.abs(bk.profit))}</div><div class="l">profit so far · ${kwacha(bk.month.turnover) || 'K0'} in, ${kwacha(Number(bk.month.stock) + Number(bk.month.expenses) + Number(bk.month.setup)) || 'K0'} out ›</div></a>` : ''}
       ${can('owner') ? `<a class="kpi" href="#traffic"><div class="l">Website visitors today</div><div class="n">${visits ? visits.visitors : '–'}</div><div class="l">${visits ? `${visits.whatsapp} WhatsApp taps · see where from ›` : 'See where they come from ›'}</div></a>` : ''}
     </div>
-    ${sr?.count ? `<a class="home-slow" href="#slow"><b>${sr.count}</b><span>toys have been on the site 30 days or more${sr.newThisWeek ? ` · ${sr.newThisWeek} new this week` : ''}. See the list and a promo idea ›</span></a>` : ''}
+    ${sr?.count ? `<a class="home-slow" href="#slow"><b>${sr.count}</b><span>slow toy${sr.count === 1 ? ' is' : 's are'} due for a price check${sr.newThisWeek ? ` · ${sr.newThisWeek} new this week` : ''}. Keep the price or discount ›</span></a>` : ''}
     ${(fresh.data || []).length ? `<h2 style="font-size:20px;margin:4px 0 8px">Just added</h2>
     <div class="added">${fresh.data.map((t) => `<a href="${can('inventory catalog') ? '#stock' : '../#' + esc(t.code || '')}"><img src="${esc(imageUrl(t.thumb_path || t.photo_path || t.image_path))}" alt="" loading="lazy" decoding="async">${esc(t.name)}<br>${kwacha(t.price)}</a>`).join('')}</div>` : ''}
     <details class="more-box"><summary>What sells (charts)</summary>

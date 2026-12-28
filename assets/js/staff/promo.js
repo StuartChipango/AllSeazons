@@ -22,11 +22,19 @@ let missing = false; // the promos update is not in the database yet
 const picked = new Set();
 const view = { q: '', category: '', kind: 'percent', value: '25', minDays: 0 };
 let fromSlow = false; // opened from Slow toys: a Last chance promo, slow toys first
+let suggested = {}; // toy id -> suggested price, from the toys picked in Slow toys
 
 export async function show(main) {
   root = main;
   fromSlow = location.hash.includes('?slow');
-  if (fromSlow) Object.assign(view, { minDays: 30, kind: 'percent', value: '20' });
+  if (fromSlow) {
+    Object.assign(view, { minDays: 30, kind: 'percent', value: '20' });
+    try { suggested = JSON.parse(sessionStorage.getItem('as-slow-picks') || '{}') || {}; } catch { suggested = {}; }
+    if (Object.keys(suggested).length) {
+      view.kind = 'suggested';
+      for (const id of Object.keys(suggested)) picked.add(id);
+    }
+  }
   await shared.refresh();
   await load();
 }
@@ -48,7 +56,9 @@ async function load() {
   }
   toys = all;
   const running = promos.filter((x) => x.active);
-  if (!running.some((x) => x.id === promoId)) promoId = running[0]?.id || null;
+  // From Slow toys: work on the Last chance promo, or start one.
+  if (fromSlow && !running.some((x) => x.id === promoId)) promoId = running.find((x) => x.label.trim().toLowerCase() === LAST_CHANCE.toLowerCase())?.id || null;
+  else if (!running.some((x) => x.id === promoId)) promoId = running[0]?.id || null;
   for (const id of [...picked]) if (!toys.some((t) => t.id === id && !t.promo_id)) picked.delete(id);
   render();
 }
@@ -77,6 +87,7 @@ function startHtml() {
   return `
     <div class="page-head"><h1>Promos</h1></div>
     <p class="lead">A promo puts a tag on the toys you pick and lowers their price. The website shows the old price crossed out next to the new one.</p>
+    ${picked.size ? `<p class="lead slow-note">${picked.size} toy${picked.size === 1 ? '' : 's'} from Slow toys ${picked.size === 1 ? 'is' : 'are'} waiting. Start the promo, then check the prices before anything shows on the website.</p>` : ''}
     <form class="card-box" id="startForm">
       <h2>Start a promo</h2>
       <label class="field"><span>Name on the tag</span><input type="text" name="label" maxlength="40" required value="${fromSlow ? LAST_CHANCE : 'Christmas Promo'}"></label>
@@ -127,11 +138,15 @@ function candidates() {
   let list = toys.filter((t) => !t.promo_id && (!view.category || t.category === view.category));
   if (view.minDays) list = list.filter((t) => daysOnSite(t) >= view.minDays).sort((a, b) => daysOnSite(b) - daysOnSite(a));
   if (view.q) list = searchToys(list, view.q).toys;
+  // Toys picked in Slow toys come first.
+  if (Object.keys(suggested).length) list = [...list.filter((t) => picked.has(t.id)), ...list.filter((t) => !picked.has(t.id))];
   return list;
 }
 
 // The new price for a toy with the discount chosen in the bar.
-const newPrice = (t) => promoPrice(t.price, view.kind, view.value);
+const newPrice = (t) => (view.kind === 'suggested'
+  ? (suggested[t.id] != null && suggested[t.id] < t.price ? suggested[t.id] : null)
+  : promoPrice(t.price, view.kind, view.value));
 
 function drawPickList() {
   const box = $('#pickList', root);
@@ -170,8 +185,8 @@ function drawBar() {
   bar.innerHTML = `
     <div class="bulkbar promo-bar">
       <strong>${picked.size} ticked</strong>
-      <select id="pKind" aria-label="Kind of discount">${Object.entries(PROMO_KINDS).map(([k, l]) => `<option value="${k}" ${view.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <input type="number" id="pValue" min="1" inputmode="numeric" value="${esc(view.value)}" aria-label="Discount" style="width:90px">
+      <select id="pKind" aria-label="Kind of discount">${Object.entries({ ...(Object.keys(suggested).length ? { suggested: 'Suggested prices' } : {}), ...PROMO_KINDS }).map(([k, l]) => `<option value="${k}" ${view.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${view.kind === 'suggested' ? '' : `<input type="number" id="pValue" min="1" inputmode="numeric" value="${esc(view.value)}" aria-label="Discount" style="width:90px">`}
       <button class="btn small" id="applyPromo" ${ok.length ? '' : 'disabled'}>Put ${ok.length} on ${esc(p.label)}</button>
       <button class="btn small" id="clearPicks">Clear</button>
       ${view.kind === 'percent' ? '<small>Prices are rounded to the nearest K5.</small>' : ''}
@@ -180,7 +195,7 @@ function drawBar() {
   const value = $('#pValue', bar);
   kind.onchange = () => { view.kind = kind.value; drawPickList(); drawBar(); };
   // Redraw the prices as they type, but keep the box in place.
-  value.oninput = () => { view.value = value.value; drawPickList(); refreshApply(); };
+  if (value) value.oninput = () => { view.value = value.value; drawPickList(); refreshApply(); };
   $('#clearPicks', bar).onclick = () => { picked.clear(); drawPickList(); drawBar(); };
   $('#applyPromo', bar).onclick = (e) => apply(e.currentTarget);
 }
@@ -200,11 +215,18 @@ async function apply(btn) {
   const items = chosen.map((t) => ({ id: t.id, price: newPrice(t) })).filter((x) => x.price !== null);
   const skipped = chosen.length - items.length;
   if (!items.length) return;
+  // Nothing shows on the website until the owner says so.
+  if (!await confirmBox(`${items.length} toy${items.length === 1 ? '' : 's'} will show the “${p.label}” tag and the new price on the website now.`, { ok: 'Show on the website' })) return;
   busy(btn, true, 'Saving…');
   const { data, error } = await supabase.rpc('promo_add_toys', { p_promo: p.id, p_items: items });
   busy(btn, false);
   if (error) return toast(friendlyError(error), true);
   picked.clear();
+  if (Object.keys(suggested).length) {
+    suggested = {};
+    try { sessionStorage.removeItem('as-slow-picks'); } catch { /* private mode */ }
+    if (view.kind === 'suggested') view.kind = 'percent';
+  }
   toast(`${data} toy${data === 1 ? ' is' : 's are'} on the ${p.label}.${skipped ? ` ${skipped} left out: the discount was too small for them.` : ''}`);
   await load();
 }

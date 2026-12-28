@@ -78,6 +78,9 @@ before(async () => {
   const alerts = readFileSync(new URL('../supabase/sale-alerts.sql', import.meta.url), 'utf8');
   await db.query(alerts);
   await db.query(alerts); // safe to run twice
+  await db.query(readFileSync(new URL('../supabase/promos.sql', import.meta.url), 'utf8'));
+  await db.query(readFileSync(new URL('../supabase/slow-toys.sql', import.meta.url), 'utf8'));
+  await db.query(readFileSync(new URL('../supabase/slow-toys.sql', import.meta.url), 'utf8')); // safe to run twice
   await db.query(`insert into staff(email, roles) values ('owner@allseazons.test', '{owner}')`);
 });
 after(async () => {
@@ -214,6 +217,35 @@ test('the timed checks: holds running out, orders not collected, to-do, day summ
   // 07:00 in Lusaka: too early for the to-do, collection and summary.
   await db.query('truncate alert_queue');
   assert.equal((await db.query('select alerts_tick($1) as n', ['2026-12-15T05:00:00Z'])).rows[0].n, 0);
+});
+
+test('Mondays: slow toys due for a price check, once a week; kept toys wait 30 days', async () => {
+  await clean();
+  await phone('a', '{reminders}');
+  const mon = '2026-12-21T07:30:00Z'; // Monday 09:30 in Lusaka
+  const old = `'2026-11-01T10:00:00Z'`;
+  const { rows: [a] } = await db.query(`insert into toys (name, price, status, approved_at) values ('Slow car', 80, 'available', ${old}) returning id`);
+  await db.query(`insert into toys (name, price, status, approved_at) values ('Slow doll', 90, 'available', ${old})`);
+  await db.query(`insert into toys (name, price, sale_price, status, approved_at) values ('On special', 90, 60, 'available', ${old})`);
+  await db.query(`insert into toys (name, price, status, approved_at) values ('Fresh', 90, 'available', '2027-01-05T10:00:00Z')`);
+  const due = (at) => db.query('select slow_due_count($1) n', [at]).then((r) => r.rows[0].n);
+  const base = await due(mon);
+  assert.ok(base >= 2);
+  await db.query('truncate alert_queue');
+  await db.query('select alerts_tick($1)', [mon]);
+  const slow = (await db.query(`select title, url from alert_queue where tag = 'slow'`)).rows;
+  assert.equal(slow.length, 1);
+  assert.equal(slow[0].title, `${base} slow toys are due for a price check`);
+  assert.equal(slow[0].url, '#slow');
+  await db.query('select alerts_tick($1)', [mon]);
+  assert.equal((await db.query(`select count(*)::int n from alert_queue where tag = 'slow'`)).rows[0].n, 1, 'once that Monday');
+  await db.query('truncate alert_queue');
+  await db.query('select alerts_tick($1)', ['2026-12-22T07:30:00Z']);
+  assert.equal((await db.query(`select count(*)::int n from alert_queue where tag = 'slow'`)).rows[0].n, 0, 'not on Tuesday');
+  // Keep the price: off the list for 30 days.
+  await db.query(`update toys set slow_checked_at = $2 where id = $1`, [a.id, mon]);
+  assert.equal(await due(mon), base - 1);
+  assert.equal(await due('2026-01-25T07:30:00Z'.replace('2026', '2027')), base, 'back on the list 30 days later');
 });
 
 test('alerts nobody switched on are not queued', async () => {

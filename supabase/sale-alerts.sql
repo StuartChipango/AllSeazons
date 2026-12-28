@@ -331,6 +331,23 @@ begin
     end if;
   end if;
 
+  -- Mondays from 08:00, once a week: slow toys due for a price check
+  -- (30+ days on the site, no promo, not kept at full price lately).
+  -- Nothing changes on the website until someone confirms in Slow toys.
+  if extract(isodow from v_local) = 1 and v_hour >= 8 then
+    begin
+      n := public.slow_due_count(p_at);
+    exception when undefined_function then
+      n := 0; -- slow-toys.sql not run yet
+    end;
+    if n > 0 and public._alert_add('reminders',
+         n || ' slow toy' || case when n = 1 then ' is' else 's are' end || ' due for a price check',
+         'On the site 30 days or more. Keep the price or pick them for a promo. Nothing changes on the website until you confirm.',
+         '#slow', 'slow', 'slow:' || v_day) then
+      v_new := v_new + 1;
+    end if;
+  end if;
+
   -- From 18:00, once a day: today's sales.
   if v_hour >= 18 then
     select count(*) filter (where channel = 'shop'), coalesce(sum(total), 0)::int,

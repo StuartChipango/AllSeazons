@@ -54,6 +54,7 @@ before(async () => {
   await db.query(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
   await db.query(readFileSync(new URL('../supabase/books.sql', import.meta.url), 'utf8'));
   await db.query(readFileSync(new URL('../supabase/promos.sql', import.meta.url), 'utf8'));
+  await db.query(readFileSync(new URL('../supabase/slow-toys.sql', import.meta.url), 'utf8'));
   await db.query(`insert into staff(email, roles) values ('owner@allseazons.test', '{owner}')`);
   await db.query(`update towns set courier='Mazhandu', fee_small=60, fee_medium=90, fee_large=150 where name='Kitwe'`);
 });
@@ -415,6 +416,19 @@ test('the till phone box: returning customers are recognised and a late number i
   assert.equal((await call(cashier, `select sale_add_phone($1, '0955 000 000') r`, [sale.id])).r, false, 'never overwrites');
   assert.equal((await call(cashier, `select sale_add_phone($1, '0955 000 000') r`, [(await order(web.code)).id])).r, false, 'shop sales only');
   await assert.rejects(call(stranger, `select sale_add_phone($1, '0955000000')`, [sale.id]), /Staff only/);
+});
+
+test('slow toys: Keep the price needs the Promos tick', async () => {
+  await call(staff, `select staff_add('Tamara', 'cash8', 'secret1', '{till}')`);
+  const t = await addToy({ name: 'Old kite', approved_at: new Date(Date.now() - 40 * 86400e3).toISOString() });
+  const before = (await call(staff, 'select slow_due_count() n')).n;
+  assert.equal((await call(staff, 'select slow_keep($1) n', [[t.id]])).n, 1);
+  assert.ok((await toy(t.id)).slow_checked_at);
+  assert.equal((await call(staff, 'select slow_due_count() n')).n, before - 1);
+  await call(staff, 'select slow_keep($1, false)', [[t.id]]);
+  assert.equal((await toy(t.id)).slow_checked_at, null);
+  await assert.rejects(call(asEmail('cash8@staff.allseazons.shop'), 'select slow_keep($1)', [[t.id]]), /not allowed|Ask the owner/i);
+  await assert.rejects(call(anon, 'select slow_keep($1)', [[t.id]]), /permission denied|Staff only/i);
 });
 
 test('tick boxes: each worker only gets the parts the owner ticked', async () => {

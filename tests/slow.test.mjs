@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { daysOnSite, slowReport, bandFor } from '../assets/js/slow-lib.js';
+import { daysOnSite, slowReport, bandFor, slowPageHtml, choiceCounts } from '../assets/js/slow-lib.js';
 
 const now = Date.parse('2026-12-28T10:00:00Z');
 const ago = (d) => new Date(now - d * 86400e3).toISOString();
@@ -28,10 +28,29 @@ test('the slow list: bands, suggested prices, toys already discounted counted ap
     toy('none left', 80, { quantity: 0 }),
   ], now);
   assert.equal(r.live, 6);
-  assert.equal(r.count, 5);
+  assert.equal(r.old, 5);
+  assert.equal(r.count, 4);
   assert.equal(r.discounted, 1);
   assert.equal(r.newThisWeek, 2, 'crossed 30 days this week');
-  assert.deepEqual(r.bands.map((b) => [b.pct, b.rows.map((x) => x.toy.id)]), [[20, ['b', 'a']], [30, ['c']], [40, ['d']]]);
-  assert.equal(r.bands[0].rows.find((x) => x.toy.id === 'a').newPrice, 65, '20% off K80, to the nearest K5');
-  assert.deepEqual(r.types[0], ['Cars', 4]);
+  assert.deepEqual(r.bands.map((b) => [b.pct, b.rows.map((x) => x.toy.id)]), [[40, ['d']], [30, ['c']], [20, ['b', 'a']]]);
+  assert.equal(r.bands[2].rows.find((x) => x.toy.id === 'a').newPrice, 65, '20% off K80, to the nearest K5');
+  assert.deepEqual(r.types[0], ['Cars', 3]);
+});
+
+test('kept at full price: off the list for 30 days, then back', () => {
+  const kept = toy('k', 45, { slow_checked_at: ago(10) });
+  const r = slowReport([kept, toy('b', 35)], now);
+  assert.equal(r.count, 1);
+  assert.equal(r.kept, 1);
+  assert.equal(slowReport([{ ...kept, slow_checked_at: ago(31) }], now).count, 1);
+});
+
+test('the page shows both choices per toy and the bar counts them', () => {
+  const r = slowReport([toy('a', 31), toy('b', 50)], now);
+  const html = slowPageHtml(r, () => 'x.jpg', { a: 'keep', b: 'promo' });
+  assert.match(html, /data-choose="keep" data-id="a" aria-pressed="true"/);
+  assert.match(html, /data-choose="promo" data-id="b" aria-pressed="true"/);
+  assert.match(html, /1 to discount · 1 keep the price/);
+  assert.match(html, /Nothing changes on the website until you confirm/);
+  assert.deepEqual(choiceCounts({ a: 'keep', b: 'promo', c: 'promo' }), { keep: 1, promo: 2 });
 });

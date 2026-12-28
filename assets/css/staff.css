@@ -665,7 +665,19 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 /* Promos page (such as the Christmas Promo) */
 .promo-h { font-size: 20px; margin: 22px 0 10px; }
 .promo-h small { display: block; font: 700 14px var(--body); color: var(--muted); margin-top: 2px; }
-.slow-row { grid-template-columns: 64px 1fr auto; }
+.slow-row { grid-template-columns: 64px minmax(0, 1fr); }
+.slow-row .slow-pick { grid-column: 1 / -1; display: flex; gap: 8px; }
+.slow-row .slow-pick .chip { flex: 1; justify-content: center; min-height: 44px; font-size: 15px; }
+.slow-row .slow-price { font: 700 16px var(--display); margin-top: 2px; }
+.slow-row .slow-price span { font: 600 14px var(--body); color: var(--muted); }
+.slow-row.is-keep { background: color-mix(in srgb, var(--blue) 22%, #fff); }
+.slow-row.is-promo { background: color-mix(in srgb, var(--pink) 45%, #fff); }
+.slow-band { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px; }
+.slow-all { display: flex; gap: 8px; margin-bottom: 10px; }
+#slowBar { position: sticky; bottom: 10px; z-index: 5; }
+#slowBar .bulkbar { position: static; margin-top: 12px; }
+@media (max-width: 820px) { #slowBar { bottom: 96px; } }
+@media (min-width: 821px) { .slow-row { grid-template-columns: 64px minmax(0, 1fr) auto; } .slow-row .slow-pick { grid-column: auto; } }
 .slow-plan { background: var(--pink); }
 .slow-plan p { margin: 0 0 10px; }
 .slow-plan .sub { color: var(--ink); opacity: .8; }
