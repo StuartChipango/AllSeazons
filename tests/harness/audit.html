@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Staff app phone check (preview)</title>
+<style>body { margin: 0; padding: 12px; font: 14px sans-serif; } iframe { border: 1px solid #999; } li.bad { color: #b00; } li.ok { color: #070; }</style></head>
+<body>
+<!-- PREVIEW ONLY: opens each staff page at a phone width and lists anything
+     wider than the screen. ?w=360 -->
+<ol id="out"></ol><div id="frames"></div>
+<script type="module">
+const w = new URLSearchParams(location.search).get('w') || 360;
+const pages = [['home'], ['stock'], ['review'], ['upload'], ['boxes'], ['promo'], ['slow'], ['orders'], ['orders', '[data-view=history]'],
+  ['orders', '[data-view=history]|[data-tab=closed]'], ['sale?wa'], ['till'], ['settings'], ['studio'], ['traffic'], ['books'], ['receipt']];
+const out = document.getElementById('out');
+for (const [page, click = ''] of pages) {
+  const f = document.createElement('iframe');
+  f.width = w; f.height = 700;
+  f.src = `staff-phone.html?click=${encodeURIComponent(click)}#${page}`;
+  document.getElementById('frames').append(f);
+  const t0 = Date.now();
+  while (!f.contentWindow?.auditDone && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 200));
+  await new Promise((r) => setTimeout(r, 1500));
+  let res; try { res = f.contentWindow.audit(); } catch (e) { res = ['could not check: ' + e.message]; }
+  const err = f.contentDocument?.querySelector('.main .error-text')?.textContent;
+  const li = document.createElement('li');
+  li.className = res.length || err ? 'bad' : 'ok';
+  li.textContent = `${page} ${click}: ${res.length ? res.join(' | ') : 'fits'}${err ? ' | PAGE ERROR: ' + err : ''}`;
+  out.append(li);
+  f.remove();
+}
+out.insertAdjacentHTML('beforeend', '<li>done</li>');
+</script></body></html>
