@@ -63,7 +63,7 @@ if (q.get('promo') === 'live') {
   const h = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` };
   const [p] = await (await fetch(`${SUPABASE_URL}/rest/v1/promos?select=*&active=eq.true&order=created_at.desc&limit=1`, { headers: h })).json();
   promo = p;
-  pool = (await (await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,category,audience,condition,age_range,price,sale_price,status,image_path,photo_path,thumb_path,created_at,promo_id&promo_id=eq.${p.id}&status=eq.available&limit=${q.get('n') || 8}`, { headers: h })).json()).filter((t) => t.image_path);
+  pool = (await (await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,category,audience,condition,age_range,price,sale_price,status,image_path,photo_path,thumb_path,created_at,promo_id,tagline&promo_id=eq.${p.id}&status=eq.available&limit=${q.get('n') || 8}`, { headers: h })).json()).filter((t) => t.image_path);
 }
 const look = promoLook(promo);
 if (q.get('only') === 'pack') document.getElementById('cards').hidden = true;
@@ -81,6 +81,30 @@ if (q.get('compare') && pool[0]) {
   // The usual picture, with the logo, to compare the size.
   const image = await loadBitmap(await (await fetch(photo(pool[0].photo_path || pool[0].image_path))).blob());
   pack.append(await renderFrame({ image, name: pool[0].name, audience: pool[0].audience, condition: pool[0].condition }));
+}
+if (q.get('real')) {
+  // Check: the real export code (staff/social-pack.js promoPicture, Best
+  // quality 2160 px) beside the approved mockup drawing (1080 px), shown at
+  // the same size. ?names=Bob,Xmas picks toys by name.
+  const { promoPicture } = await import('../../assets/js/staff/social-pack.js');
+  const want = (q.get('names') || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+  const chosen = want.length ? want.map((w) => pool.find((t) => t.name.toLowerCase().includes(w))).filter(Boolean) : pool.slice(0, 4);
+  for (const t of chosen) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:10px;align-items:flex-start';
+    const image = await loadBitmap(await (await fetch(photo(t.photo_path || t.image_path))).blob());
+    const mock = await renderFrame({ image, name: t.name, audience: t.audience, condition: t.condition, logo: false });
+    await drawCornerTag(mock.getContext('2d'), { look, label: promo.label, value: promoOff(t) });
+    const bytes = await promoPicture(t, look, promo.label, true);
+    const real = await loadBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+    const rc = document.createElement('canvas');
+    rc.width = real.width; rc.height = real.height; rc.getContext('2d').drawImage(real, 0, 0);
+    rc.title = `real export ${real.width} px`;
+    row.append(mock, rc);
+    pack.append(row);
+  }
+  document.body.dataset.done = '1';
+  throw new Error('done');
 }
 for (const t of pool.slice(0, Number(q.get('posts') || 5))) {
   // As the promo pack makes them: the frame drawn fresh from the website's

@@ -191,7 +191,7 @@ function commonOff(list) {
 // from the website's plain photo when there is no original.
 // (His word, 29 Dec 2026: the promo tag, sticker and name, in place of the
 // logo at about its size; no price on the picture.)
-async function promoPicture(t, look, label, best) {
+export async function promoPicture(t, look, label, best) {
   const scale = best ? 2 : 1;
   let canvas = null;
   if (t.raw_path) {
@@ -217,6 +217,10 @@ async function promoPicture(t, look, label, best) {
   }
   const ctx = canvas.getContext('2d');
   ctx.save();
+  // The frame's canvas comes back already scaled (renderFrame draws the 1080
+  // layout at 2x for Best quality), so start from a clean scale; otherwise
+  // the tag is drawn twice too big (the 29 Dec bug).
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.scale(k, k);
   await drawCornerTag(ctx, { look, label, value: promoOff(t), face: promoFace(t) });
   ctx.restore();
