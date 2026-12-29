@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Staff app on phones (preview)</title>
+<style>
+  body { margin: 0; padding: 12px; background: #ddd; font: 600 14px sans-serif; }
+  .row { display: flex; gap: 16px; align-items: flex-start; }
+  figure { margin: 0; } figcaption { margin-bottom: 6px; }
+  iframe { border: 2px solid #222; border-radius: 18px; background: #fff; }
+</style></head>
+<body>
+<!-- PREVIEW ONLY: the staff app at two phone widths side by side.
+     ?page=orders&click=...&h=1800 (same click list as staff-phone.html). -->
+<div class="row" id="row"></div>
+<script>
+const q = new URLSearchParams(location.search);
+const page = q.get('page') || 'home', h = q.get('h') || 1600;
+const src = `staff-phone.html?y=${q.get('y') || 0}&click=${encodeURIComponent(q.get('click') || '')}#${page}`;
+document.getElementById('row').innerHTML = [360, 412].map((w) =>
+  `<figure><figcaption>${w} px wide</figcaption><iframe src="${src}" width="${w}" height="${h}"></iframe></figure>`).join('');
+</script>
+</body></html>
