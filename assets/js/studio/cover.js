@@ -37,6 +37,8 @@ export const coverTheme = (title) => (PINK.has(title) ? 'pink' : 'brand');
 export function headlineLines(title) {
   const words = String(title || '').trim().split(/\s+/).filter(Boolean);
   if (words.length < 2) return [words[0] || 'Our toys', ''];
+  // "Toys up to K100" -> ["Toys up to", "K100"]: a price gets a line of its own.
+  if (/^K\d/.test(words[words.length - 1])) return [words.slice(0, -1).join(' '), words[words.length - 1]];
   const amp = words.indexOf('&');
   const cut = amp > 0 ? amp + 1 : Math.ceil(words.length / 2);
   return [words.slice(0, cut).join(' '), words.slice(cut).join(' ')];

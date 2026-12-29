@@ -16,6 +16,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../../assets/js/config.js';
 import { coverFacts, renderCover } from '../../assets/js/studio/cover.js';
 import { loadStudioAssets } from '../../assets/js/studio/render.js';
 import { loadBitmap } from '../../assets/js/frame.js';
+import { priceRange, inPriceRange, pricePackTitle } from '../../assets/js/lib.js';
 const q = new URLSearchParams(location.search);
 if (q.get('w')) document.documentElement.style.setProperty('--w', q.get('w'));
 const px = Number(q.get('px') || 1080);
@@ -24,10 +25,17 @@ const res = await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,category,
 });
 const toys = await res.json();
 const photo = (t) => `${SUPABASE_URL}/storage/v1/object/public/toys/${t.photo_path || t.image_path}`;
-const cats = q.get('cat') ? q.getAll('cat') : [...new Set(toys.map((t) => t.category).filter(Boolean))].sort();
+// ?price=r:51-100 (or p:80, r:501-) makes the Stock page's price packs:
+// one cover per price, with ?cat= for a type within that price.
+const prices = q.getAll('price');
+const cats = prices.length ? prices.map(() => q.get('cat') || '') : q.get('cat') ? q.getAll('cat') : [...new Set(toys.map((t) => t.category).filter(Boolean))].sort();
 const images = await loadStudioAssets();
-for (const cat of cats) {
-  const facts = coverFacts(toys.filter((t) => t.category === cat), cat, photo);
+for (const [i, cat] of cats.entries()) {
+  const range = prices.length ? priceRange(prices[i]) : null;
+  const pool = toys.filter((t) => (!cat || t.category === cat) && inPriceRange(t, range));
+  const named = range ? pricePackTitle(range, cat) : { title: cat };
+  const facts = coverFacts(pool, named.title, photo);
+  if (named.line) facts.line = named.line;
   const cards = [];
   for (const t of facts.toys) {
     try { cards.push({ img: await loadBitmap(await (await fetch(t.url)).blob()), price: t.price }); } catch {}
@@ -35,7 +43,7 @@ for (const cat of cats) {
   const c = renderCover({ ...facts, cards }, images, px);
   const f = document.createElement('figure');
   f.append(c);
-  f.insertAdjacentHTML('beforeend', `<figcaption>${cat}: ${facts.count} toys, from ${facts.from}</figcaption>`);
+  f.insertAdjacentHTML('beforeend', `<figcaption>${facts.title}: ${facts.count} toys, from ${facts.from}</figcaption>`);
   document.getElementById('out').append(f);
 }
 document.body.dataset.done = '1';
