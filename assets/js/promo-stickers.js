@@ -223,8 +223,8 @@ export async function drawCornerSticker(ctx, look, value = '', face = 'santa') {
 // sticker in front of the promo's name, in the logo's corner at about the
 // logo's height, so it reads clearly without covering the toy.
 export async function drawCornerTag(ctx, { look, label, value = '', face = 'santa' }) {
-  const k = 0.85;
+  const k = 1.15;
   const stickerH = look.sticker === 'none' ? 0 : 150 * k;
-  const left = stickerH ? 14 + stickerH * 0.4 : 18;
-  await drawPromoTag(ctx, { look, label, value, face, x: left, y: 52, k, tilt: -0.05 });
+  const left = stickerH ? 12 + stickerH * 0.4 : 18;
+  await drawPromoTag(ctx, { look, label, value, face, x: left, y: stickerH ? 64 : 26, k, tilt: -0.04 });
 }
