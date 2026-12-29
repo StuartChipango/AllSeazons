@@ -55,13 +55,20 @@ document.getElementById('cards').innerHTML = looks.map(([label, sticker], i) => 
 fillStickerNumbers(document);
 
 // The pack for one promo.
-const promo = { label: q.get('label') || 'Big Discount', sticker: q.get('sticker') || 'mascot-sammy-sign', colour: q.get('colour') || '' };
+let promo = { label: q.get('label') || 'Big Discount', sticker: q.get('sticker') || 'mascot-sammy-sign', colour: q.get('colour') || '' };
+let pool = all.slice(0, 12);
+// ?promo=live: the promo running now and its own toys, with their real prices.
+if (q.get('promo') === 'live') {
+  const h = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` };
+  const [p] = await (await fetch(`${SUPABASE_URL}/rest/v1/promos?select=*&active=eq.true&limit=1`, { headers: h })).json();
+  promo = p;
+  pool = (await (await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,category,audience,condition,age_range,price,sale_price,status,image_path,photo_path,thumb_path,created_at,promo_id&promo_id=eq.${p.id}&status=eq.available&limit=${q.get('n') || 8}`, { headers: h })).json()).filter((t) => t.image_path);
+}
 const look = promoLook(promo);
-const pool = all.slice(0, 12);
 if (q.get('only') === 'pack') document.getElementById('cards').hidden = true;
 const images = await loadStudioAssets();
 const facts = coverFacts(pool, promo.label, (t) => photo(t.photo_path || t.image_path), { was: true });
-facts.line = `Up to ${off}% off, while they last.`;
+facts.line = q.get('promo') === 'live' ? `Up to ${Math.floor(Math.max(...pool.map((t) => (t.price - t.sale_price) / t.price * 100)))}% off, while they last.` : `Up to ${off}% off, while they last.`;
 const counts = new Map(); for (const t of pool) { const v = promoOff(t); if (v) counts.set(v, (counts.get(v) || 0) + 1); }
 const common = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
 if (look.sticker !== 'none' && look.sticker !== 'christmas') facts.sticker = await stickerCanvas(look.sticker, hasNumber(look.sticker) ? common : '', 600);
