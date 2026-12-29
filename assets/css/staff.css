@@ -811,6 +811,6 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 #slowFilters .sub { flex-basis: 100%; color: var(--muted); font-size: 13px; }
 /* Promos: % off, K off or a new price, as one switch on the dark bar. */
 .promo-kind { border-color: #fff; }
-.promo-kind button { padding: 0 10px; font-size: 14px; min-height: 38px; }
+.promo-kind button { padding: 0 12px; font-size: 14px; min-height: 38px; color: var(--ink); background: #fff; }
 .promo-kind button[aria-pressed=true] { background: var(--yellow); color: var(--ink); }
 .tf-clear[hidden] { display: none; }
