@@ -60,7 +60,7 @@ let pool = all.slice(0, 12);
 // ?promo=live: the promo running now and its own toys, with their real prices.
 if (q.get('promo') === 'live') {
   const h = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` };
-  const [p] = await (await fetch(`${SUPABASE_URL}/rest/v1/promos?select=*&active=eq.true&limit=1`, { headers: h })).json();
+  const [p] = await (await fetch(`${SUPABASE_URL}/rest/v1/promos?select=*&active=eq.true&order=created_at.desc&limit=1`, { headers: h })).json();
   promo = p;
   pool = (await (await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,category,audience,condition,age_range,price,sale_price,status,image_path,photo_path,thumb_path,created_at,promo_id&promo_id=eq.${p.id}&status=eq.available&limit=${q.get('n') || 8}`, { headers: h })).json()).filter((t) => t.image_path);
 }
