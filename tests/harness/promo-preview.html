@@ -58,6 +58,7 @@ fillStickerNumbers(document);
 const promo = { label: q.get('label') || 'Big Discount', sticker: q.get('sticker') || 'mascot-sammy-sign', colour: q.get('colour') || '' };
 const look = promoLook(promo);
 const pool = all.slice(0, 12);
+if (q.get('only') === 'pack') document.getElementById('cards').hidden = true;
 const images = await loadStudioAssets();
 const facts = coverFacts(pool, promo.label, (t) => photo(t.photo_path || t.image_path), { was: true });
 facts.line = `Up to ${off}% off, while they last.`;
@@ -75,7 +76,7 @@ for (const t of pool.slice(0, 5)) {
   const ctx = c.getContext('2d');
   ctx.drawImage(img, 0, 0);
   ctx.save(); ctx.scale(img.width / 1080, img.width / 1080);
-  await drawPromoTag(ctx, { look, label: promo.label, value: promoOff(t), x: 128, y: 150, k: 1.45 });
+  await drawPromoTag(ctx, { look, label: promo.label, value: promoOff(t), x: 124, y: 238, k: 1.45 });
   blobTag(ctx, { x: 922, y: 690, k: 1.4, tilt: -0.08, top: `was ${kwacha(t.price)}`, words: kwacha(effectivePrice(t)) });
   ctx.restore();
   pack.append(c);

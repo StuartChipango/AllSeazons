@@ -179,7 +179,7 @@ async function promoPicture(t, look, label, best) {
   const ctx = canvas.getContext('2d');
   ctx.save();
   ctx.scale(scale, scale);
-  await drawPromoTag(ctx, { look, label, value: promoOff(t), face: promoFace(t), x: 128, y: 150, k: 1.45 });
+  await drawPromoTag(ctx, { look, label, value: promoOff(t), face: promoFace(t), x: 124, y: 238, k: 1.45 });
   const p = effectivePrice(t);
   if (p < t.price) {
     const { blobTag } = await import('../studio/cover.js');
