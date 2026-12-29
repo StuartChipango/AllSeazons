@@ -764,9 +764,16 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .qp-unit { display: inline-flex; border: 2px solid var(--ink); border-radius: 12px; overflow: hidden; }
 .qp-unit button { border: 0; background: #fff; min-width: 34px; min-height: 36px; font-weight: 800; cursor: pointer; }
 .qp-unit button[aria-pressed=true] { background: var(--ink); color: #fff; }
-.qp-sum { font-size: 13px; font-weight: 700; min-width: 0; }
-.qp-sum:empty { display: none; }
+.qp-sum { font-size: 13px; font-weight: 700; }
 .qp-end { font-size: 12px; }
+.quick-price input::-webkit-outer-spin-button, .quick-price input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.quick-price input[type=number] { -moz-appearance: textfield; }
+/* Wide screens: the same columns on every row, so the boxes line up going down. */
+@media (min-width: 701px) {
+  .stock-row .quick-price { display: grid; grid-template-columns: auto auto auto 104px auto 78px; }
+  .stock-row .qp-end { justify-self: start; }
+}
 @media (max-width: 700px) {
   .stock-row .quick-price { grid-column: 1 / -1; justify-content: flex-start; padding-top: 8px; border-top: 1.5px dashed #ddd; }
+  .stock-row .qp-sum:empty { display: none; }
 }
