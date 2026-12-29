@@ -73,12 +73,16 @@ async function uploadFramed(toyId, src, fields) {
 // The social media picture made fresh from the original photo, for
 // downloading: scale 2 = 2160 x 2160 ("Best quality"), 1 = 1080 x 1080.
 export async function framedBlob(toy, scale = 2) {
-  const src = await sourceImage(toy, { keep: false });
-  const canvas = await renderFrame({ ...src, name: toy.name, tagline: toy.tagline, audience: toy.audience,
-    condition: toy.condition, focus: toy.focus, framing: toy.framing, scale });
+  const canvas = await framedCanvas(toy, scale);
   const blob = await canvasBlob(canvas, scale > 1 ? 0.95 : 0.92);
   canvas.width = canvas.height = 0; // let the phone free the memory now
   return blob;
+}
+// The same picture as a canvas, for drawing more on it (the promo tag).
+export async function framedCanvas(toy, scale = 2) {
+  const src = await sourceImage(toy, { keep: false });
+  return renderFrame({ ...src, name: toy.name, tagline: toy.tagline, audience: toy.audience,
+    condition: toy.condition, focus: toy.focus, framing: toy.framing, scale });
 }
 
 async function uploadCanvas(path, canvas) {

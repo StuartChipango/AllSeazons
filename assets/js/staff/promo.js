@@ -10,6 +10,9 @@ import { shared } from './app.js';
 import { $, $$, toast, confirmBox, busy } from './ui.js';
 import { searchToys, wireSearchBox } from '../search.js';
 import { daysOnSite, LAST_CHANCE } from '../slow-lib.js';
+import { promoLook, promoOff, stickerUrl, hasNumber, fillStickerNumbers } from '../promo-stickers.js';
+import { lookTagHtml, lookPickerHtml, wireLookPicker } from './promo-look.js';
+import { socialPack } from './social-pack.js';
 
 const COLUMNS = 'id,code,name,brand,category,audience,condition,age_range,price,sale_price,is_special,status,quantity,thumb_path,image_path,promo_id,promo_face,approved_at,restocked_at,created_at';
 const SHOWN = 200;
@@ -23,6 +26,8 @@ const picked = new Set();
 const view = { q: '', category: '', kind: 'percent', value: '25', minDays: 0 };
 let fromSlow = false; // opened from Slow toys: a Last chance promo, slow toys first
 let suggested = {}; // toy id -> suggested price, from the toys picked in Slow toys
+let editLook = null; // { sticker, colour } while the look is being changed
+const startLook = { sticker: 'discount-percent', colour: 'yellow' }; // for a new promo
 
 export async function show(main) {
   root = main;
@@ -66,7 +71,13 @@ async function load() {
 const current = () => promos.find((x) => x.id === promoId && x.active) || null;
 const onPromo = (p) => toys.filter((t) => t.promo_id === p.id);
 const faceImg = (t, size = 34) => `<img class="promo-face" src="../assets/img/promo/${promoFace(t)}.svg" alt="${promoFace(t) === 'elf' ? 'Elf' : 'Santa'}" width="${size}" height="${size}">`;
-const tagPreview = (p, t = null) => `<span class="promo-preview">${p.theme === 'christmas' ? faceImg(t || {}, 40) : ''}<span>${esc(p.label)}</span></span>`;
+const tagPreview = (p, t = null) => lookTagHtml(promoLook(p), p.label, t ? promoOff(t) : '25%');
+// The small sticker on each toy's row, with that toy's own saving.
+function rowSticker(t, look) {
+  if (look.sticker === 'none') return '<span></span>';
+  const num = hasNumber(look.sticker) ? promoOff(t) : '';
+  return `<span class="row-sticker"><img src="${esc(stickerUrl(look.sticker, true))}" alt=""${num ? ` data-sticker="${esc(look.sticker)}" data-num="${esc(num)}"` : ''}></span>`;
+}
 
 function render() {
   if (!root) return;
@@ -80,6 +91,7 @@ function render() {
   const p = current();
   root.innerHTML = p ? runningHtml(p) : startHtml();
   wire(p);
+  fillStickerNumbers(root);
 }
 
 function startHtml() {
@@ -90,8 +102,9 @@ function startHtml() {
     ${picked.size ? `<p class="lead slow-note">${picked.size} toy${picked.size === 1 ? '' : 's'} from Slow toys ${picked.size === 1 ? 'is' : 'are'} waiting. Start the promo, then check the prices before anything shows on the website.</p>` : ''}
     <form class="card-box" id="startForm">
       <h2>Start a promo</h2>
-      <label class="field"><span>Name on the tag</span><input type="text" name="label" maxlength="40" required value="${fromSlow ? LAST_CHANCE : 'Christmas Promo'}"></label>
-      <label class="check-line"><input type="checkbox" name="christmas" ${fromSlow ? '' : 'checked'}> Santa and the elf on the tag</label>
+      <label class="field"><span>Name on the tag</span><input type="text" name="label" maxlength="40" required value="${fromSlow ? LAST_CHANCE : ''}" placeholder="Big Discount"></label>
+      <h3 class="look-h">Sticker and colour</h3>
+      <div id="startLook">${lookPickerHtml(startLook, fromSlow ? LAST_CHANCE : 'Big Discount')}</div>
       <div class="row-actions"><button class="btn go" type="submit">Start the promo</button></div>
     </form>
     ${ended.length ? `<h2 class="promo-h">Promos that ended</h2>
@@ -108,14 +121,18 @@ function runningHtml(p) {
       <button class="btn ghost small" id="newPromo">Start another promo</button></div>
     <div class="card-box promo-now">
       <div class="promo-now-top">${tagPreview(p, on[0])}<span class="sub">${on.length} toy${on.length === 1 ? '' : 's'} on it</span></div>
+      <button class="btn ghost small" id="lookBtn">${editLook ? 'Close' : 'Sticker and colour'}</button>
+      <button class="btn small" id="promoPack" ${on.length ? '' : 'disabled'} title="A cover for the promo, then every toy on it with the promo tag and price, and captions">Social pack: ${esc(p.label)}</button>
       <a class="btn ghost small" href="../" target="_blank" rel="noopener">See it on the website</a>
       <button class="btn danger small" id="endPromo">End the promo</button>
     </div>
+    ${editLook ? `<div class="card-box" id="lookBox"><h2>Sticker and colour</h2>${lookPickerHtml(editLook, p.label)}
+      <div class="row-actions"><button class="btn go" id="saveLook">Save and show on the website</button><button class="btn ghost" id="cancelLook">Cancel</button></div></div>` : ''}
 
     <h2 class="promo-h">On the ${esc(p.label)} (${on.length})</h2>
     ${on.length ? `<div class="list">${on.map((t) => `
       <div class="item-row promo-row" data-id="${t.id}">
-        ${p.theme === 'christmas' ? `<button type="button" class="face-btn" data-face="${t.id}" title="Swap Santa and the elf">${faceImg(t)}</button>` : '<span></span>'}
+        ${promoLook(p).sticker === 'christmas' ? `<button type="button" class="face-btn" data-face="${t.id}" title="Swap Santa and the elf">${faceImg(t)}</button>` : rowSticker(t, promoLook(p))}
         <img src="${esc(imageUrl(t.thumb_path || t.image_path))}" alt="" loading="lazy" decoding="async">
         <div><div class="nm">${esc(t.name)}</div><div class="mt">${esc(t.code)}${t.category ? ' · ' + esc(t.category) : ''}</div></div>
         <div class="promo-price"><b>${kwacha(t.sale_price)}</b> <s>${kwacha(t.price)}</s>
@@ -231,24 +248,58 @@ async function apply(btn) {
   await load();
 }
 
+// Save a promo's sticker and colour. Returns a problem to show, or ''.
+async function saveLook(id, look) {
+  const { error } = await supabase.rpc('promo_set_look', { p_promo: id, p_sticker: look.sticker, p_colour: look.colour });
+  if (!error) return '';
+  if (/promo_set_look|schema cache|does not exist/i.test(error.message || '')) return 'Stickers are not switched on in the database yet (supabase/promo-look.sql).';
+  return friendlyError(error);
+}
+
 function wire(p) {
   const start = $('#startForm', root);
   if (start) {
+    wireLookPicker($('#startLook', root), startLook, () => start.label.value.trim() || 'Big Discount');
+    start.label.oninput = () => { $('#startLook .look-live', root).innerHTML = lookTagHtml(startLook, start.label.value.trim() || 'Big Discount'); fillStickerNumbers(root); };
     start.onsubmit = async (e) => {
       e.preventDefault();
       const f = new FormData(start);
       const btn = start.querySelector('button[type=submit]');
       busy(btn, true, 'Starting…');
-      const { data, error } = await supabase.rpc('promo_start', { p_label: String(f.get('label') || '').trim(), p_theme: f.get('christmas') ? 'christmas' : 'plain' });
+      const { data, error } = await supabase.rpc('promo_start', { p_label: String(f.get('label') || '').trim(), p_theme: startLook.sticker === 'christmas' ? 'christmas' : 'plain' });
+      if (error) { busy(btn, false); return toast(friendlyError(error), true); }
+      const look = await saveLook(data, startLook);
       busy(btn, false);
-      if (error) return toast(friendlyError(error), true);
+      if (look) toast(look, true);
       promoId = data;
       await load();
     };
     return;
   }
   if (!p) return;
-  $('#pickPromo', root)?.addEventListener('change', (e) => { promoId = e.target.value; render(); });
+  $('#pickPromo', root)?.addEventListener('change', (e) => { promoId = e.target.value; editLook = null; render(); });
+  $('#lookBtn', root).onclick = () => { editLook = editLook ? null : { sticker: promoLook(p).sticker, colour: promoLook(p).colour }; render(); };
+  const lookBox = $('#lookBox', root);
+  if (lookBox) {
+    wireLookPicker(lookBox, editLook, () => p.label);
+    $('#cancelLook', root).onclick = () => { editLook = null; render(); };
+    $('#saveLook', root).onclick = async (e) => {
+      busy(e.currentTarget, true, 'Saving…');
+      const problem = await saveLook(p.id, editLook);
+      if (problem) { busy(e.currentTarget, false); return toast(problem, true); }
+      editLook = null;
+      toast(`The ${p.label} tag has its new look on the website.`);
+      await load();
+    };
+  }
+  $('#promoPack', root).onclick = async (e) => {
+    const btn = e.currentTarget;
+    busy(btn, true, 'Getting the toys…');
+    const { data, error } = await supabase.from('toys').select('*').eq('promo_id', p.id).in('status', ['available', 'reserved']);
+    busy(btn, false);
+    if (error) return toast(friendlyError(error), true);
+    await socialPack(data || [], btn, { promo: p });
+  };
   $('#newPromo', root).onclick = () => { promoId = null; root.innerHTML = startHtml(); wire(null); };
   $('#endPromo', root).onclick = async () => {
     const n = onPromo(p).length;

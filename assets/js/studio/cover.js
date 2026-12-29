@@ -372,7 +372,7 @@ function fitFont(ctx, words, weight, start, maxW) {
 
 // A tag in the frames' own blob shape (the NEW badge), gold with ink words
 // and the ink pop shadow, tilted a touch like the tags on the shop's tiles.
-function blobTag(ctx, { x, y, k, tilt = -0.08, top = '', words }) {
+export function blobTag(ctx, { x, y, k, tilt = -0.08, top = '', words }) {
   const r = 80 * k;
   ctx.save();
   ctx.translate(x, y);
@@ -404,7 +404,7 @@ export function drawTiles(ctx, { cards = [], from, fromTop = 'from' }) {
   const order = spots.map((p, i) => ({ p, c: list[i], i })).reverse();
   for (const { p: [x, y, size, tilt, tx, ty], c, i } of order) {
     glazedTile(ctx, c.img, { x, y, size, tilt, lean: LEAN[i], flare: i === 0 ? 1 : i === 2 ? 0.7 : 0, trail: TRAIL[i], shape: SHAPES[i], pop: POP[i] });
-    if (c.price) blobTag(ctx, { x: x + size * tx * 0.95, y: y + size * ty * 0.9, k: size > 300 ? 0.72 : 0.6, tilt: tilt * 0.6 - 0.07, words: c.price });
+    if (c.price) blobTag(ctx, { x: x + size * tx * 0.95, y: y + size * ty * 0.9, k: size > 300 ? 0.72 : 0.6, tilt: tilt * 0.6 - 0.07, words: c.price, top: c.was ? `was ${c.was}` : '' });
   }
   if (from) blobTag(ctx, { x: 196, y: 650, k: 1.5, tilt: -0.1, top: fromTop, words: from });
 }
@@ -490,6 +490,18 @@ export function renderCover(opts, images, px = 2160) {
   ctx.imageSmoothingQuality = 'high';
   headline3D(ctx, { title: opts.title, theme: th });
   drawTiles(ctx, opts);
+  // A promo pack: the promo's sticker over the big photo's top corner, as
+  // the tag sits on the website's toy cards.
+  if (opts.sticker) {
+    const s = opts.sticker;
+    const h = 230;
+    const w = h * (s.width / s.height);
+    ctx.save();
+    ctx.translate(585, 318);
+    ctx.rotate(-0.08);
+    ctx.drawImage(s, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  }
   footer3D(ctx, opts);
   ctx.restore();
   return canvas;
@@ -498,7 +510,8 @@ export function renderCover(opts, images, px = 2160) {
 // What goes on the cover of a pack of these toys: the four priciest on sale
 // (by the price a parent pays), how many are on sale, and the lowest price.
 // photoUrl(toy) gives the plain photo's address.
-export function coverFacts(list, title, photoUrl) {
+// was: also give each toy's normal price when it is lower now (promo packs).
+export function coverFacts(list, title, photoUrl, { was = false } = {}) {
   const onSale = list.filter((t) => t.status === 'available' && t.image_path);
   const pool = onSale.length ? onSale : list.filter((t) => t.image_path);
   const priciest = [...pool].sort((a, b) => effectivePrice(b) - effectivePrice(a) || String(b.created_at).localeCompare(String(a.created_at))).slice(0, 4);
@@ -509,7 +522,8 @@ export function coverFacts(list, title, photoUrl) {
     count: onSale.length,
     low,
     from: low > 0 ? kwacha(low) : '',
-    toys: priciest.map((t) => ({ url: photoUrl(t), price: kwacha(effectivePrice(t)) })),
+    toys: priciest.map((t) => ({ url: photoUrl(t), price: kwacha(effectivePrice(t)),
+      was: was && effectivePrice(t) < t.price ? kwacha(t.price) : '' })),
   };
 }
 
@@ -521,7 +535,7 @@ export async function makeCover({ toys, px = 2160, ...opts }) {
     try {
       const res = await fetch(t.url);
       if (!res.ok) continue;
-      cards.push({ img: await loadBitmap(await res.blob()), price: t.price });
+      cards.push({ img: await loadBitmap(await res.blob()), price: t.price, was: t.was });
     } catch { /* a missing photo just leaves that tile out */ }
   }
   const canvas = renderCover({ ...opts, cards }, images, px);

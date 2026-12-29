@@ -3,10 +3,9 @@ import { esc, kwacha, AGES, AUDIENCES, CONDITIONS, effectivePrice, isNewStock, p
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { shared, refreshBadges, can } from './app.js';
 import { $, $$, toast, openPanel, closePanel, confirmBox, seg, download, busy, dateLabel } from './ui.js';
-import { reframe, replacePhoto, deleteToyFiles, flipToy, framedBlob } from './photos.js';
+import { reframe, replacePhoto, deleteToyFiles, flipToy } from './photos.js';
 import { openAdjust } from './adjust.js';
-import { prefs } from './prefs.js';
-import { makeZip } from '../unzip.js';
+import { socialPack } from './social-pack.js';
 import { mediaHtml, wireMedia } from './media.js';
 import { scoreToy, searchToys, wireSearchBox } from '../search.js';
 import { openCatalog } from './catalog.js';
@@ -600,112 +599,4 @@ async function importCsv(file) {
   toast(`Imported ${records.length} toys`);
   load();
   refreshBadges();
-}
-
-// The framed pictures (the ones with the brand frame and name) are for
-// Facebook, Instagram, WhatsApp status and so on; the website shows the
-// plain photos. One zip: 001-name.jpg... plus captions.txt to copy from.
-const PACK_MAX = 60;
-const slugOf = (words) => String(words || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
-function saveBlob(name, blob) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
-
-// What the pack is about: the type picked in the filter, or the one type all
-// the toys share, or none (a mix).
-function packTitle(list, category) {
-  if (category) return category;
-  const types = new Set(list.map((t) => t.category).filter(Boolean));
-  return types.size === 1 && list.every((t) => t.category) ? [...types][0] : '';
-}
-
-// The cover leads every pack: the type as the headline, how many of its toys
-// are in the shop and the lowest price, and the four priciest in photo cards.
-async function packCover(list, title, line, fromTop) {
-  const { makeCover, coverFacts } = await import('../studio/cover.js');
-  const facts = coverFacts(list, title, (t) => imageUrl(t.photo_path || t.image_path));
-  if (line) facts.line = line;
-  if (fromTop) facts.fromTop = fromTop;
-  const blob = await makeCover(facts);
-  return { data: new Uint8Array(await blob.arrayBuffer()), count: facts.count, low: facts.low };
-}
-
-async function socialPack(list, button, { category = '', range = null } = {}) {
-  const ready = list.filter((t) => t.image_path);
-  if (!ready.length) return toast('None of these toys has a picture yet.', true);
-  if (ready.length > PACK_MAX && !(await confirmBox(`That is ${ready.length} toys. Download the first ${PACK_MAX}? Use the filters or tick toys to choose. The cover counts all ${ready.length}.`))) return;
-  const picks = ready.slice(0, PACK_MAX);
-  busy(button, true, 'Making pack…');
-  try {
-    const files = [];
-    const captions = [];
-    // A price filter names the pack (Toys up to K100), or adds a line under
-    // the type (Learning Toys: Up to K100, while they last).
-    const named = pricePackTitle(range && ready.every((t) => inPriceRange(t, range)) ? range : null, packTitle(ready, category));
-    const title = named.title;
-    // The cover first. If it can't be made (no connection to a photo), the
-    // pack still comes, without it.
-    busy(button, true, 'Making the cover…');
-    try {
-      const cover = await packCover(ready, title, named.line, named.fromTop);
-      files.push({ name: `000-cover${title ? `-${slugOf(title)}` : ''}.jpg`, data: cover.data });
-      const cat = title && title === packTitle(ready, category) ? title : '';
-      const budget = range && range.max !== Infinity ? range.max : 0;
-      const link = shopLink(new URL('../', location.href).href, { filter: { category: cat, budget } });
-      captions.push([`000. Cover${title ? `: ${title}` : ''}`,
-        `${title || 'Our toys'} at All Seazons Play${cover.low ? `, from ${kwacha(cover.low)}` : ''}.`,
-        'Delivery across Zambia at your cost. Order on WhatsApp 0762 750 240.',
-        `See them all: ${link}`].join('\n'));
-    } catch (e) {
-      console.warn('cover', e);
-      toast('The cover could not be made this time. The toy pictures still come.', true);
-    }
-    // Best quality: each picture is drawn fresh from the original photo at
-    // 2160 x 2160 (frame, badge and name drawn sharp at that size). Toys with
-    // no original kept fall back to the saved 1080 picture.
-    const best = prefs().pack !== 'standard';
-    for (const [i, t] of picks.entries()) {
-      busy(button, true, `Making pack… ${i + 1}/${picks.length}`);
-      let data = null;
-      if (best && t.raw_path) {
-        try { data = new Uint8Array(await (await framedBlob(t, 2)).arrayBuffer()); } catch { data = null; }
-      }
-      if (!data) {
-        const res = await fetch(imageUrl(t.image_path));
-        if (!res.ok) throw new Error(`The picture of ${t.name} could not be downloaded.`);
-        data = new Uint8Array(await res.arrayBuffer());
-      }
-      const num = String(i + 1).padStart(3, '0');
-      files.push({ name: `${num}-${slugOf(t.name) || 'toy'}.jpg`, data });
-      const link = new URL(`../#${encodeURIComponent(t.code)}`, location.href).href;
-      captions.push([`${num}. ${t.name}${t.tagline ? ` (${t.tagline})` : ''}`,
-        `${kwacha(effectivePrice(t))} · ${CONDITIONS[t.condition]}${t.age_range ? ` · ${t.age_range} yrs` : ''}`,
-        t.description || '', `Order: ${link}`].filter(Boolean).join('\n'));
-    }
-    const text = captions.join('\n\n') + '\n';
-    // On a phone a zip is hard to open: save each picture on its own, so it
-    // lands in the gallery ready to post, and put the captions on the clipboard.
-    if (window.matchMedia('(pointer: coarse)').matches) {
-      for (const f of files) {
-        saveBlob(f.name, new Blob([f.data], { type: 'image/jpeg' }));
-        await new Promise((r) => setTimeout(r, 350));
-      }
-      saveBlob('captions.txt', new Blob([text], { type: 'text/plain' }));
-      try { await navigator.clipboard.writeText(text); } catch { /* not allowed: captions.txt is saved too */ }
-      toast(`${files.length} pictures saved. Captions copied.`);
-      return;
-    }
-    files.push({ name: 'captions.txt', data: text });
-    saveBlob(`social-media-pack-${title ? `${slugOf(title)}-` : ''}${new Date().toISOString().slice(0, 10)}.zip`, makeZip(files));
-    toast(`${files.length - 1} pictures ready to post`);
-  } catch (e) {
-    toast(friendlyError(e), true);
-  } finally {
-    busy(button, false);
-  }
 }

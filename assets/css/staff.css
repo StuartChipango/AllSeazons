@@ -712,10 +712,28 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .promo-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .promo-now-top { display: flex; align-items: center; gap: 12px; margin-right: auto; }
 .promo-preview { display: inline-flex; align-items: center; transform: rotate(-3deg); }
-.promo-preview > span { background: #d02030; color: #fff; border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
+.promo-preview > span { background: var(--tag-bg, #d02030); color: var(--tag-fg, #fff); border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
   font: 700 17px/1 var(--display); padding: 8px 14px; white-space: nowrap; }
 .promo-preview .promo-face { width: 52px; height: auto; position: relative; z-index: 1; margin-right: -20px; }
 .promo-preview .promo-face + span { padding-left: 26px; }
+.promo-preview .promo-face.sticker { width: 62px; margin: -14px -24px -10px -4px; }
+.promo-preview .promo-face.sticker[class*="s-mascot"] { width: 56px; margin-top: -24px; }
+.row-sticker { width: 44px; height: 44px; display: grid; place-items: center; }
+.row-sticker img { max-width: 44px; max-height: 44px; }
+/* Sticker and colour picker (Promos) */
+.look-h { margin: 16px 0 6px; font-size: 18px; }
+.look-picker { display: grid; gap: 12px; }
+.look-live { min-height: 86px; display: flex; align-items: center; padding: 14px 18px; border-radius: 18px; background: #fff8ee; border: 2px dashed #e3d6f1; }
+.look-live .promo-preview { transform: rotate(-3deg) scale(1.25); transform-origin: left center; margin-left: 14px; }
+.look-group h4 { margin: 0 0 6px; font: 700 15px var(--display); }
+.look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; }
+.look-sticker { aspect-ratio: 1; padding: 6px; border: 2px solid #e8e0ef; border-radius: 16px; background: #fff; cursor: pointer; display: grid; place-items: center; font: 700 13px var(--display); color: var(--ink); }
+.look-sticker img { max-width: 100%; max-height: 100%; }
+.look-sticker.on { border-color: var(--ink); box-shadow: 0 3px 0 var(--ink); background: #fff8ee; }
+.look-colours { display: flex; flex-wrap: wrap; gap: 8px; }
+.look-colour { min-height: 40px; padding: 0 14px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--c); color: var(--f); font: 700 15px var(--display); cursor: pointer; opacity: .85; }
+.look-colour.on { opacity: 1; box-shadow: 0 3px 0 var(--ink); outline: 3px solid #fff; outline-offset: -6px; }
+.look-note { margin: 0; }
 .promo-price { text-align: right; display: grid; gap: 4px; justify-items: end; }
 .promo-price b { color: #d02030; font: 700 18px var(--display); }
 .promo-price s { color: var(--muted); text-decoration-color: #d02030; text-decoration-thickness: 2px; }

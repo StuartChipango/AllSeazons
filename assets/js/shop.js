@@ -6,6 +6,7 @@ import {
   platinumGuide, PACKING_LABEL, PLATINUM_LABEL,
 } from './lib.js';
 import { track } from './track.js';
+import { promoLook, promoOff, stickerUrl, hasNumber, fillStickerNumbers } from './promo-stickers.js';
 import { scoreToy, searchToys, wireSearchBox } from './search.js';
 
 const TOY_COLUMNS = 'id,code,name,audience,condition,category,age_range,brand,description,price,sale_price,is_special,is_featured,quantity,status,image_path,photo_path,thumb_path,media,created_at,approved_at,sold_at,restocked_at,promo_id,promo_face';
@@ -113,7 +114,7 @@ let columnsInUse = TOY_COLUMNS;
 
 // Promos running now. Before the promos table exists this just finds none.
 async function loadPromos() {
-  const { data, error } = await supabase.from('promos').select('id,label,theme,active').eq('active', true);
+  const { data, error } = await supabase.from('promos').select('*').eq('active', true);
   state.promos = new Map((error ? [] : data || []).map((p) => [p.id, p]));
 }
 const promoOf = (t) => toyPromo(t, state.promos);
@@ -315,12 +316,19 @@ function priceHtml(t) {
   return `<span class="price${promo}">${kwacha(p)}${p < t.price ? `<s><span class="sr-only">was </span>${kwacha(t.price)}</s>` : ''}</span>`;
 }
 
-// The promo tag: the promo's name, with Santa or the elf on a Christmas
-// promo. It sits over the card's top corner and reaches past its edge.
-const promoFaceImg = (t, promo) => promo.theme === 'christmas'
-  ? `<img class="face" src="assets/img/promo/${promoFace(t)}.svg" alt="" width="64" height="62" decoding="async">` : '';
+// The promo tag: the promo's name in its colour, with its sticker (Santa or
+// the elf on a Christmas promo; a sticker with the toy's own saving, such as
+// Sammy holding up "25%"). It sits over the card's top corner and reaches
+// past its edge.
+function promoFaceImg(t, look) {
+  if (look.sticker === 'christmas') return `<img class="face" src="assets/img/promo/${promoFace(t)}.svg" alt="" width="64" height="62" decoding="async">`;
+  if (look.sticker === 'none') return '';
+  const num = hasNumber(look.sticker) ? promoOff(t) : '';
+  return `<img class="face sticker s-${esc(look.sticker)}" src="${esc(stickerUrl(look.sticker, true))}" alt="" decoding="async"${num ? ` data-sticker="${esc(look.sticker)}" data-num="${esc(num)}"` : ''}>`;
+}
 function promoTagHtml(t, promo, hidden = true) {
-  return `<span class="promo-tag ${promo.theme === 'christmas' ? 'with-face' : ''}"${hidden ? ' aria-hidden="true"' : ''}>${promoFaceImg(t, promo)}<span class="label">${esc(promo.label)}</span></span>`;
+  const look = promoLook(promo);
+  return `<span class="promo-tag ${look.sticker === 'none' ? '' : 'with-face'}" style="--tag-bg:${look.bg};--tag-fg:${look.fg}"${hidden ? ' aria-hidden="true"' : ''}>${promoFaceImg(t, look)}<span class="label">${esc(promo.label)}</span></span>`;
 }
 
 // The website shows the plain photo; the framed picture is for social media.
@@ -510,6 +518,7 @@ function render({ reset = false } = {}) {
       gridHtml.set(key, grid.innerHTML);
     }
     $('#sections').replaceChildren(tpl.content);
+    fillStickerNumbers($('#sections'));
     sectionsHtml = html;
     watchSold();
     watchMore();
@@ -689,6 +698,7 @@ function openToy(t) {
       ${similarHtml(t)}
       <button type="button" class="btn ghost block keep-big" data-keep>← Keep shopping</button>
     </div>`;
+  fillStickerNumbers($('#toyBody'));
   const slides = $('#toyBody .slides');
   document.querySelectorAll('#toyBody [data-goto]').forEach((b) => b.onclick = () => {
     const target = slides.querySelector(`[data-slide="${b.dataset.goto}"]`);

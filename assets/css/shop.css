@@ -162,16 +162,22 @@
   transform: rotate(-4deg); transform-origin: 0 50%; pointer-events: none;
 }
 .promo-tag .label {
-  background: var(--promo); color: #fff; border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
+  background: var(--tag-bg, var(--promo)); color: var(--tag-fg, #fff); border: 2.5px solid var(--ink); border-radius: 999px; box-shadow: 0 3px 0 var(--ink);
   font: 700 16.5px/1.05 var(--display); padding: 8px 14px; white-space: nowrap;
 }
 .promo-tag .face { position: relative; z-index: 1; flex: none; width: 70px; height: auto; margin: -20px -28px -12px -8px; }
 .promo-tag.with-face .label { padding-left: 32px; }
+/* Promo stickers (discount, mascots, New Year…): a touch bigger than Santa,
+   as they carry their own white sticker edge. Mascots stand taller. */
+.promo-tag .face.sticker { width: 74px; margin: -24px -30px -16px -10px; }
+.promo-tag .face.sticker[class*="s-mascot"] { width: 66px; margin-top: -34px; }
 /* Phones: the words go on two lines, so the tag stays clear of the Used / New blob. */
 @container (max-width: 240px) {
   .promo-tag .label { white-space: normal; width: min-content; border-radius: 16px; font-size: 15px; padding: 5px 11px; }
   .promo-tag.with-face .label { padding-left: 26px; }
   .promo-tag .face { width: 60px; margin-right: -24px; }
+  .promo-tag .face.sticker { width: 64px; margin-right: -26px; }
+  .promo-tag .face.sticker[class*="s-mascot"] { width: 58px; }
 }
 .price.promo { color: var(--promo); }
 .price.promo s { color: var(--muted); font-weight: 600; font-size: 17px; text-decoration-color: var(--promo); text-decoration-thickness: 2.5px; }
@@ -440,3 +446,5 @@ summary::-webkit-details-marker { display: none; }
 .fopt-icon.txt { font: 700 15px var(--display); background: var(--yellow); }
 .fopt-icon .pair { font-size: 19px; letter-spacing: -3px; }
 .fopt.both .fopt-icon { background: linear-gradient(135deg, var(--pink) 0 50%, var(--blue) 50% 100%); }
+.promo-line .promo-tag .face.sticker { width: 86px; margin: -28px -32px -18px -4px; }
+.promo-line .promo-tag .face.sticker[class*="s-mascot"] { width: 76px; margin-top: -40px; }

@@ -1,0 +1,85 @@
+<!doctype html><meta charset="utf-8"><title>Promo stickers preview</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../../assets/css/base.css">
+<link rel="stylesheet" href="../../assets/css/shop.css">
+<style>
+  body { padding: 18px; background: #fff8ee; }
+  h1, h2 { font-family: Fredoka, sans-serif; }
+  .grid { max-width: 820px; }
+  .pack { display: flex; flex-wrap: wrap; gap: 14px; }
+  .pack canvas { width: var(--w, 380px); height: auto; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+</style>
+<body>
+<h1>Promo stickers on the website</h1>
+<div class="grid" id="cards"></div>
+<h1>Promo social pack</h1>
+<div class="pack" id="pack"></div>
+<script type="module">
+// The website's toy cards with each promo look, then the promo pack (cover
+// and toy pictures) for one promo, from live toys with a pretend discount.
+// Nothing is saved. ?sticker=mascot-sammy-sign&colour=yellow&label=Big%20Discount&off=30
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../../assets/js/config.js';
+import { esc, kwacha, effectivePrice, promoPrice } from '../../assets/js/lib.js';
+import { promoLook, promoOff, stickerUrl, hasNumber, fillStickerNumbers, stickerCanvas, drawPromoTag } from '../../assets/js/promo-stickers.js';
+import { coverFacts, renderCover, blobTag } from '../../assets/js/studio/cover.js';
+import { loadStudioAssets } from '../../assets/js/studio/render.js';
+import { loadBitmap } from '../../assets/js/frame.js';
+const q = new URLSearchParams(location.search);
+if (q.get('w')) document.documentElement.style.setProperty('--w', q.get('w'));
+const off = Number(q.get('off') || 30);
+const res = await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,category,audience,condition,age_range,price,sale_price,status,image_path,photo_path,thumb_path,created_at&status=eq.available&price=gte.60&order=price.desc&limit=40`, {
+  headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+});
+const all = (await res.json()).filter((t) => t.image_path).map((t) => ({ ...t, sale_price: promoPrice(t.price, 'percent', off) }));
+const photo = (p) => `${SUPABASE_URL}/storage/v1/object/public/toys/${p}`;
+
+// Cards: one per look.
+const looks = [
+  ['Big Discount', 'mascot-sammy-sign'], ['Big Discount', 'discount-percent'], ['Big Discount', 'discount-number'],
+  ['New Year Promo', 'newyear-2027'], ['Easter Promo', 'easter-bunny-egg'], ['Birthday Gifts', 'gift-present'],
+  ['Big Discount', 'mascot-auty-peek'], ['Christmas Promo', 'christmas'],
+];
+document.getElementById('cards').innerHTML = looks.map(([label, sticker], i) => {
+  const t = all[i * 3 % all.length];
+  const look = promoLook({ sticker, label });
+  const num = hasNumber(sticker) ? promoOff(t) : '';
+  const img = sticker === 'christmas' ? `<img class="face" src="../../assets/img/promo/santa.svg" alt="" width="64" height="62">`
+    : `<img class="face sticker s-${sticker}" src="${stickerUrl(sticker, true)}" alt=""${num ? ` data-sticker="${sticker}" data-num="${num}"` : ''}>`;
+  return `<article class="card for-${esc(t.audience || 'neutral')} is-promo">
+    <span class="promo-tag with-face" style="--tag-bg:${look.bg};--tag-fg:${look.fg}">${img}<span class="label">${esc(label)}</span></span>
+    <span class="cond ${t.condition === 'new' ? 'new' : ''}">${t.condition === 'new' ? 'New' : 'Used'}</span>
+    <button class="pic"><img src="${photo(t.thumb_path || t.photo_path || t.image_path)}" alt="" width="480" height="480"></button>
+    <div class="body"><div class="name">${esc(t.name)}</div>
+      <span class="price promo">${kwacha(t.sale_price)}<s>${kwacha(t.price)}</s></span></div></article>`;
+}).join('');
+fillStickerNumbers(document);
+
+// The pack for one promo.
+const promo = { label: q.get('label') || 'Big Discount', sticker: q.get('sticker') || 'mascot-sammy-sign', colour: q.get('colour') || '' };
+const look = promoLook(promo);
+const pool = all.slice(0, 12);
+const images = await loadStudioAssets();
+const facts = coverFacts(pool, promo.label, (t) => photo(t.photo_path || t.image_path), { was: true });
+facts.line = `Up to ${off}% off, while they last.`;
+const counts = new Map(); for (const t of pool) { const v = promoOff(t); if (v) counts.set(v, (counts.get(v) || 0) + 1); }
+const common = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+if (look.sticker !== 'none' && look.sticker !== 'christmas') facts.sticker = await stickerCanvas(look.sticker, hasNumber(look.sticker) ? common : '', 600);
+const cards = [];
+for (const t of facts.toys) { try { cards.push({ img: await loadBitmap(await (await fetch(t.url)).blob()), price: t.price, was: t.was }); } catch {} }
+const pack = document.getElementById('pack');
+pack.append(renderCover({ ...facts, cards }, images, 1080));
+for (const t of pool.slice(0, 5)) {
+  const img = await loadBitmap(await (await fetch(photo(t.image_path))).blob());
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  ctx.save(); ctx.scale(img.width / 1080, img.width / 1080);
+  await drawPromoTag(ctx, { look, label: promo.label, value: promoOff(t), x: 112, y: 168 });
+  blobTag(ctx, { x: 930, y: 700, k: 1.2, tilt: -0.08, top: `was ${kwacha(t.price)}`, words: kwacha(effectivePrice(t)) });
+  ctx.restore();
+  pack.append(c);
+}
+document.body.dataset.done = '1';
+</script>
+</body>
