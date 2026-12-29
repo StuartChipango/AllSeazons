@@ -13,6 +13,7 @@ import { daysOnSite, LAST_CHANCE } from '../slow-lib.js';
 import { promoLook, promoOff, stickerUrl, hasNumber, fillStickerNumbers } from '../promo-stickers.js';
 import { lookTagHtml, lookPickerHtml, wireLookPicker } from './promo-look.js';
 import { socialPack } from './social-pack.js';
+import { newFilter, filterToys, filterBarHtml, wireFilterBar, refreshPriceMenu } from './toy-filters.js';
 
 const COLUMNS = 'id,code,name,brand,category,audience,condition,age_range,price,sale_price,is_special,status,quantity,thumb_path,image_path,promo_id,promo_face,approved_at,restocked_at,created_at';
 const SHOWN = 200;
@@ -23,7 +24,10 @@ let toys = [];
 let promoId = null; // the promo this page works on
 let missing = false; // the promos update is not in the database yet
 const picked = new Set();
-const view = { q: '', category: '', kind: 'percent', value: '25', minDays: 0 };
+const view = { q: '', kind: 'percent', value: '25', minDays: 0 };
+// Type, price, boys/girls, used/new and order, the same as on Stock.
+const pf = newFilter();
+const pool = () => toys.filter((t) => !t.promo_id);
 let fromSlow = false; // opened from Slow toys: a Last chance promo, slow toys first
 let suggested = {}; // toy id -> suggested price, from the toys picked in Slow toys
 let editLook = null; // { sticker, colour } while the look is being changed
@@ -143,7 +147,7 @@ function runningHtml(p) {
     <div class="toolbar">
       <input type="search" id="pq" placeholder="Search toys: teddy, car, AS-0012…" value="${esc(view.q)}" autocomplete="off" autocapitalize="off" spellcheck="false">
       <button class="btn small search-go" type="button" id="pqGo">Search</button>
-      <select id="pCat"><option value="">All types</option>${shared.categories.map((c) => `<option ${view.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <span class="tf-wrap" id="pFilters">${filterBarHtml(pf, pool())}</span>
       <select id="pDays" aria-label="Time on the site">${[[0, 'Any time on the site'], [30, 'On the site 30+ days'], [45, 'On the site 45+ days'], [60, 'On the site 60+ days']].map(([d, l]) => `<option value="${d}" ${view.minDays === d ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <button class="btn ghost small" type="button" id="tickShown">Tick all shown</button>
     </div>
@@ -152,8 +156,11 @@ function runningHtml(p) {
 }
 
 function candidates() {
-  let list = toys.filter((t) => !t.promo_id && (!view.category || t.category === view.category));
-  if (view.minDays) list = list.filter((t) => daysOnSite(t) >= view.minDays).sort((a, b) => daysOnSite(b) - daysOnSite(a));
+  let list = filterToys(pool(), pf);
+  if (view.minDays) {
+    list = list.filter((t) => daysOnSite(t) >= view.minDays);
+    if (pf.sort === 'new') list.sort((a, b) => daysOnSite(b) - daysOnSite(a));
+  }
   if (view.q) list = searchToys(list, view.q).toys;
   // Toys picked in Slow toys come first.
   if (Object.keys(suggested).length) list = [...list.filter((t) => picked.has(t.id)), ...list.filter((t) => !picked.has(t.id))];
@@ -202,15 +209,14 @@ function drawBar() {
   bar.innerHTML = `
     <div class="bulkbar promo-bar">
       <strong>${picked.size} ticked</strong>
-      <select id="pKind" aria-label="Kind of discount">${Object.entries({ ...(Object.keys(suggested).length ? { suggested: 'Suggested prices' } : {}), ...PROMO_KINDS }).map(([k, l]) => `<option value="${k}" ${view.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="qp-unit promo-kind" role="group" aria-label="Kind of discount">${Object.entries({ ...(Object.keys(suggested).length ? { suggested: 'Suggested' } : {}), ...PROMO_KINDS }).map(([k, l]) => `<button type="button" data-kind="${k}" aria-pressed="${view.kind === k}">${l}</button>`).join('')}</div>
       ${view.kind === 'suggested' ? '' : `<input type="number" id="pValue" min="1" inputmode="numeric" value="${esc(view.value)}" aria-label="Discount" style="width:90px">`}
       <button class="btn small" id="applyPromo" ${ok.length ? '' : 'disabled'}>Put ${ok.length} on ${esc(p.label)}</button>
       <button class="btn small" id="clearPicks">Clear</button>
-      ${view.kind === 'percent' ? '<small>Prices are rounded to the nearest K5.</small>' : ''}
+      ${view.kind === 'percent' ? '<small>Prices are rounded to the nearest K5.</small>' : view.kind === 'amount' ? '<small>Each ticked toy comes down by this many kwacha.</small>' : view.kind === 'price' ? '<small>Every ticked toy goes to this one price.</small>' : ''}
     </div>`;
-  const kind = $('#pKind', bar);
   const value = $('#pValue', bar);
-  kind.onchange = () => { view.kind = kind.value; drawPickList(); drawBar(); };
+  $$('[data-kind]', bar).forEach((b) => b.onclick = () => { view.kind = b.dataset.kind; drawPickList(); drawBar(); $('#pValue', bar)?.focus(); });
   // Redraw the prices as they type, but keep the box in place.
   if (value) value.oninput = () => { view.value = value.value; drawPickList(); refreshApply(); };
   $('#clearPicks', bar).onclick = () => { picked.clear(); drawPickList(); drawBar(); };
@@ -325,7 +331,11 @@ function wire(p) {
     b.innerHTML = faceImg(t);
   });
   wireSearchBox($('#pq', root), (v) => { view.q = v; drawPickList(); }, { button: $('#pqGo', root) });
-  $('#pCat', root).onchange = (e) => { view.category = e.target.value; drawPickList(); };
+  const wireFilters = () => wireFilterBar($('#pFilters', root), pf, (f, { redraw = false } = {}) => {
+    if (redraw) { $('#pFilters', root).innerHTML = filterBarHtml(pf, pool()); wireFilters(); } else refreshPriceMenu($('#pFilters', root), pf, pool());
+    drawPickList();
+  });
+  wireFilters();
   $('#pDays', root).onchange = (e) => { view.minDays = Number(e.target.value); drawPickList(); };
   $('#tickShown', root).onclick = () => {
     for (const t of candidates().slice(0, SHOWN)) picked.add(t.id);

@@ -7,8 +7,9 @@
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { $, $$, toast, confirmBox, busy } from './ui.js';
 import { slowReport, slowPageHtml, slowBarHtml, choiceCounts } from '../slow-lib.js';
+import { newFilter, filterToys, filterBarHtml, wireFilterBar, filterCount } from './toy-filters.js';
 
-const COLUMNS = 'id,code,name,category,price,sale_price,promo_id,status,quantity,thumb_path,photo_path,image_path,approved_at,restocked_at,created_at';
+const COLUMNS = 'id,code,name,category,audience,condition,price,sale_price,promo_id,status,quantity,thumb_path,photo_path,image_path,approved_at,restocked_at,created_at';
 export const PICKS_KEY = 'as-slow-picks';
 
 // Live toys, with "Keep the price" dates when the database has them.
@@ -30,11 +31,16 @@ export async function loadLiveToys(columns = COLUMNS) {
 let root = null;
 let report = null;
 let choices = {};
+let live = [];
+// Type, price, boys/girls and used/new, the same as on Stock. The list
+// keeps its own order (longest on the site first), so no sort here.
+const sf = newFilter();
 
 export async function show(main) {
   root = main;
   choices = {};
-  report = slowReport(await loadLiveToys());
+  live = await loadLiveToys();
+  report = slowReport(filterToys(live, sf));
   render();
 }
 export function leave() { root = null; }
@@ -42,6 +48,16 @@ export function leave() { root = null; }
 function render() {
   if (!root) return;
   root.innerHTML = slowPageHtml(report, imageUrl, choices);
+  const bar = document.createElement('div');
+  bar.className = 'toolbar';
+  bar.id = 'slowFilters';
+  bar.innerHTML = filterBarHtml(sf, live, { sort: false })
+    + (filterCount(sf) ? `<span class="sub">Showing the slow toys that match these filters.</span>` : '');
+  $('.page-head', root).after(bar);
+  wireFilterBar(bar, sf, () => {
+    report = slowReport(filterToys(live, sf));
+    render();
+  });
   root.onclick = click;
 }
 
