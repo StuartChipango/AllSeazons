@@ -69,7 +69,7 @@ const T = {
     { id: 3, name: 'Ndola', courier: 'Platinum', fee_small: 80, fee_medium: 110, fee_large: 170, active: true }],
   staff: [{ email: 'owner@allseazons.test', name: 'Stuart', login: 'stuart', roles: ['owner'], active: true },
     { email: 'till@staff.allseazons.shop', name: 'Shop worker', login: 'till', roles: ['till', 'orders'], active: true }],
-  activity: [], posts: [], promos: [], book_entries: [], book_months: [], push_subscriptions: [],
+  activity: [], posts: [], promos: [{ id: 'promo-1', label: 'BIG DISCOUNT!!', active: true, theme: 'plain', sticker: 'discount-percent', colour: 'yellow', created_at: ago(5) }], book_entries: [], book_months: [], push_subscriptions: [],
 };
 
 // --- A small copy of the PostgREST filters the app uses. ---
