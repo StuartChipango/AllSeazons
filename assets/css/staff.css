@@ -813,3 +813,4 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .promo-kind { border-color: #fff; }
 .promo-kind button { padding: 0 10px; font-size: 14px; min-height: 38px; }
 .promo-kind button[aria-pressed=true] { background: var(--yellow); color: var(--ink); }
+.tf-clear[hidden] { display: none; }

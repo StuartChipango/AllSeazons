@@ -48,7 +48,7 @@ export function filterBarHtml(f, pool, { sort = true } = {}) {
         <option value="low" ${f.sort === 'low' ? 'selected' : ''}>Cheapest first</option>
         <option value="high" ${f.sort === 'high' ? 'selected' : ''}>Priciest first</option>
       </select>` : ''}
-      ${filterCount(f) ? '<button type="button" class="linkish tf-clear" data-tf-clear>Clear filters</button>' : ''}`;
+      <button type="button" class="linkish tf-clear" data-tf-clear ${filterCount(f) ? '' : 'hidden'}>Clear filters</button>`;
 }
 
 // Redraws the price menu's counts after another filter changes.
@@ -60,6 +60,8 @@ export function refreshPriceMenu(box, f, pool) {
 // onChange(f) runs after any change. From and to run when the box is left
 // or Enter is pressed, not on every key.
 export function wireFilterBar(box, f, onChange) {
+  const clear = box.querySelector('[data-tf-clear]');
+  const changed = () => { if (clear) clear.hidden = !filterCount(f); onChange(f); };
   box.querySelectorAll('select[data-tf]').forEach((s) => s.onchange = () => {
     f[s.dataset.tf] = s.value;
     if (s.dataset.tf === 'price') {
@@ -67,9 +69,8 @@ export function wireFilterBar(box, f, onChange) {
       custom.hidden = f.price !== 'custom';
       if (f.price === 'custom') custom.querySelector('input').focus();
     }
-    onChange(f);
+    changed();
   });
-  box.querySelectorAll('input[data-tf]').forEach((i) => i.onchange = () => { f[i.dataset.tf] = i.value; onChange(f); });
-  const clear = box.querySelector('[data-tf-clear]');
+  box.querySelectorAll('input[data-tf]').forEach((i) => i.onchange = () => { f[i.dataset.tf] = i.value; changed(); });
   if (clear) clear.onclick = () => { Object.assign(f, newFilter({ sort: f.sort })); onChange(f, { redraw: true }); };
 }
