@@ -535,15 +535,17 @@ export function stockPriceOptions(toys) {
 // it. The price word goes last, so the cover puts it on a line of its own.
 export function priceWords(range) {
   if (!range) return '';
-  if (range.min === range.max) return `at ${kwacha(range.max)}`;
+  if (range.min === range.max) return `at just ${kwacha(range.max)}`;
   if (range.max === Infinity) return range.min > 1 && STOCK_PRICE_RANGES.some(([a]) => a === range.min) ? `over ${kwacha(range.min - 1)}` : `from ${kwacha(range.min)}`;
   return `up to ${kwacha(range.max)}`;
 }
 export function pricePackTitle(range, category = '') {
   const words = priceWords(range);
   if (!words) return { title: category, line: undefined };
-  if (category) return { title: category, line: `${words[0].toUpperCase()}${words.slice(1)}, while they last.` };
-  return { title: `Toys ${words}`, line: 'Hand-picked toys for less.' };
+  // One price: the badge says "each K80", not "from K80".
+  const fromTop = range.min === range.max ? 'each' : undefined;
+  if (category) return { title: category, line: `${words[0].toUpperCase()}${words.slice(1)}, while they last.`, fromTop };
+  return { title: `Toys ${words}`, line: 'Hand-picked toys for less.', fromTop };
 }
 // Sorting the Stock list by price.
 export function sortByPrice(toys, how) {

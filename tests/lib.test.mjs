@@ -396,11 +396,12 @@ test('stock price filter: ranges, one price, custom, titles and batch changes', 
   const opts = stockPriceOptions(list);
   assert.deepEqual(opts.ranges.map((o) => [o.label, o.count]), [['Up to K50', 1], ['K51 to K100', 2], ['K101 to K200', 1], ['K201 to K500', 0], ['Over K500', 1]]);
   assert.deepEqual(opts.prices.map((o) => [o.value, o.count]), [['p:50', 1], ['p:70', 1], ['p:80', 1], ['p:120', 1], ['p:600', 1]]);
-  assert.deepEqual(pricePackTitle(priceRange('r:51-100')), { title: 'Toys up to K100', line: 'Hand-picked toys for less.' });
-  assert.equal(pricePackTitle(priceRange('p:80')).title, 'Toys at K80');
+  assert.deepEqual(pricePackTitle(priceRange('r:51-100')), { title: 'Toys up to K100', line: 'Hand-picked toys for less.', fromTop: undefined });
+  assert.equal(pricePackTitle(priceRange('p:80')).title, 'Toys at just K80');
+  assert.equal(pricePackTitle(priceRange('p:80')).fromTop, 'each');
   assert.equal(pricePackTitle(priceRange('r:501-')).title, 'Toys over K500');
   assert.equal(pricePackTitle(priceRange('custom', { min: 200 })).title, 'Toys from K200');
-  assert.deepEqual(pricePackTitle(priceRange('r:0-50'), 'Learning Toys'), { title: 'Learning Toys', line: 'Up to K50, while they last.' });
+  assert.deepEqual(pricePackTitle(priceRange('r:0-50'), 'Learning Toys'), { title: 'Learning Toys', line: 'Up to K50, while they last.', fromTop: undefined });
   assert.deepEqual(pricePackTitle(null, 'Learning Toys'), { title: 'Learning Toys', line: undefined });
   assert.deepEqual(sortByPrice(list, 'low').map((x) => x.id), [1, 3, 2, 4, 5]);
   assert.deepEqual(sortByPrice(list, 'high').map((x) => x.id), [5, 4, 2, 3, 1]);

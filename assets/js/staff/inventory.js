@@ -19,7 +19,7 @@ const STATUS_LABEL = {
 const filter = { q: '', status: 'instock', audience: '', condition: '', category: '', box: '', price: '', min: '', max: '', sort: 'new' };
 const pickedRange = () => priceRange(filter.price, filter);
 // "at K80", "up to K50", "K51 to K100", "over K500".
-const rangeText = (r) => (r.min === r.max || r.max === Infinity || !r.min ? priceWords(r) : rangeLabel(r.min, r.max));
+const rangeText = (r) => (r.min === r.max ? `at ${kwacha(r.min)}` : r.max === Infinity || !r.min ? priceWords(r) : rangeLabel(r.min, r.max));
 let root = null;
 let toys = [];
 const selected = new Set();
@@ -528,10 +528,11 @@ function packTitle(list, category) {
 
 // The cover leads every pack: the type as the headline, how many of its toys
 // are in the shop and the lowest price, and the four priciest in photo cards.
-async function packCover(list, title, line) {
+async function packCover(list, title, line, fromTop) {
   const { makeCover, coverFacts } = await import('../studio/cover.js');
   const facts = coverFacts(list, title, (t) => imageUrl(t.photo_path || t.image_path));
   if (line) facts.line = line;
+  if (fromTop) facts.fromTop = fromTop;
   const blob = await makeCover(facts);
   return { data: new Uint8Array(await blob.arrayBuffer()), count: facts.count, low: facts.low };
 }
@@ -553,7 +554,7 @@ async function socialPack(list, button, { category = '', range = null } = {}) {
     // pack still comes, without it.
     busy(button, true, 'Making the cover…');
     try {
-      const cover = await packCover(ready, title, named.line);
+      const cover = await packCover(ready, title, named.line, named.fromTop);
       files.push({ name: `000-cover${title ? `-${slugOf(title)}` : ''}.jpg`, data: cover.data });
       const cat = title && title === packTitle(ready, category) ? title : '';
       const budget = range && range.max !== Infinity ? range.max : 0;
