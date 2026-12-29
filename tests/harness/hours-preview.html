@@ -1,0 +1,72 @@
+<!doctype html><meta charset="utf-8"><title>Shop hours 09:00 to 17:00 preview</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="../../assets/css/base.css">
+<link rel="stylesheet" href="../../assets/css/shop.css">
+<style>
+  body { padding: 14px; background: #fff8ee; }
+  h1 { font: 700 22px Fredoka, sans-serif; margin: 6px 0 10px; }
+  iframe { width: 390px; max-width: 100%; height: 760px; border: 2.5px solid #231f20; border-radius: 24px; background: #fff; }
+  table { border-collapse: collapse; width: 100%; max-width: 420px; font-size: 15px; background: #fff; }
+  td, th { border: 1.5px solid #231f20; padding: 8px; text-align: left; vertical-align: top; }
+  th { background: #f2cce5; }
+  .new { font-weight: 700; }
+  .old { color: #8a8290; text-decoration: line-through; }
+</style>
+<body>
+<h1>1. Website footer (real page, live toys, new hours)</h1>
+<iframe id="site" title="Website"></iframe>
+<h1>2. Unpaid order holds</h1>
+<table id="holds"><tr><th>Order sent</th><th>Held until now</th><th>Held until with new hours</th></tr></table>
+<h1>3. Basket line when the shop is closed</h1>
+<div id="lines"></div>
+<script type="module">
+// PREVIEW ONLY (drop before merge). Loads the real index.html with the live
+// database, changing only the shop hours in the settings it reads to
+// 09:00 to 17:00, the one change the database update will make. Then the
+// real hold functions from lib.js at sample times, old hours beside new.
+import { holdEnd, holdLabel, isShopOpen, nextOpenLabel, hoursLabel } from '../../assets/js/lib.js';
+const NEW = { open_days: [1, 2, 3, 4, 5, 6], open_from: '09:00', open_to: '17:00', hold_minutes: 120 };
+const OLD = { ...NEW, open_from: '08:00', open_to: '18:00' };
+
+const html = await (await fetch('../../index.html', { cache: 'no-store' })).text();
+const patch = `<base href="${new URL('../../', location.href)}"><script>
+  const f = window.fetch;
+  window.fetch = async (...a) => {
+    const r = await f(...a);
+    if (!String(a[0].url || a[0]).includes('/rest/v1/settings')) return r;
+    const body = await r.clone().json();
+    const fix = (s) => Object.assign(s, ${JSON.stringify({ open_from: '09:00:00', open_to: '17:00:00' })});
+    const out = Array.isArray(body) ? body.map(fix) : fix(body);
+    return new Response(JSON.stringify(out), { status: r.status, headers: r.headers });
+  };
+<\/script>`;
+const site = document.getElementById('site');
+site.srcdoc = html.replace('<head>', '<head>' + patch);
+site.addEventListener('load', () => setTimeout(() => {
+  const d = site.contentDocument;
+  d.querySelector('#footHours')?.scrollIntoView({ block: 'center' });
+}, 2500));
+
+const L = (iso) => holdLabel(iso, Date.parse(iso));
+const rows = [
+  ['Mon 14:10', '2026-12-28T12:10:00Z'], ['Mon 16:30', '2026-12-28T14:30:00Z'], ['Mon 17:30', '2026-12-28T15:30:00Z'],
+  ['Tue 08:30', '2026-12-29T06:30:00Z'], ['Fri 23:17', '2026-11-06T21:17:00Z'], ['Sat 16:30', '2026-12-26T14:30:00Z'],
+  ['Sun 12:00', '2026-12-27T10:00:00Z'],
+];
+const t = document.getElementById('holds');
+for (const [name, iso] of rows) {
+  const at = Date.parse(iso);
+  const o = holdLabel(holdEnd(OLD, at).toISOString(), at);
+  const n = holdLabel(holdEnd(NEW, at).toISOString(), at);
+  t.insertAdjacentHTML('beforeend', `<tr><td>${name}</td><td class="old">${o}</td><td class="new">${n}</td></tr>`);
+}
+const lines = document.getElementById('lines');
+for (const [name, iso] of [['Mon 17:30', '2026-12-28T15:30:00Z'], ['Sun 12:00', '2026-12-27T10:00:00Z']]) {
+  const at = Date.parse(iso);
+  const closed = !isShopOpen(NEW, at);
+  lines.insertAdjacentHTML('beforeend', `<p class="hold-line"><b>${name}:</b> ${closed
+    ? `We're closed now, so your toys are held until <strong>${holdLabel(holdEnd(NEW, at).toISOString(), at)}</strong>. We reply when we open at ${nextOpenLabel(NEW, at)}.`
+    : 'open'}</p>`);
+}
+lines.insertAdjacentHTML('beforeend', `<p><b>Collect from our shop card:</b> ${hoursLabel(NEW)}</p>`);
+</script>
