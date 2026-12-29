@@ -758,6 +758,7 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .stock-row.saved { animation: qp-saved 1.2s ease-out; }
 @keyframes qp-saved { from { background: #e6f7c9; } to { background: #fff; } }
 .quick-price { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; cursor: default; }
+.quick-price .qp-word { font-style: normal; }
 .quick-price .qp-box { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
 .quick-price input { width: 70px; min-height: 40px; padding: 4px 8px; font-size: 15px; }
 .quick-price input[data-qp=off] { width: 56px; }
@@ -776,4 +777,13 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 @media (max-width: 700px) {
   .stock-row .quick-price { grid-column: 1 / -1; justify-content: flex-start; padding-top: 8px; border-top: 1.5px dashed #ddd; }
   .stock-row .qp-sum:empty { display: none; }
+  /* One line on a phone: K box, Off box, K or %, Save. */
+  .stock-row .quick-price { gap: 5px; }
+  .stock-row .qp-word { display: none; }
+  .stock-row .quick-price input[data-qp=price] { width: 64px; }
+  .stock-row .quick-price input[data-qp=off] { width: 50px; }
+  .stock-row .qp-unit button { min-width: 30px; }
+  .stock-row .quick-price .btn.small { padding: 0 12px; }
+  .stock-row .qp-sum { flex-basis: 100%; order: 9; }
+  .stock-row .qp-end { order: 10; }
 }

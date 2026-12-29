@@ -187,7 +187,7 @@ function rowHtml(t) {
           <div class="mt">${esc(t.code)} · ${esc(AUDIENCES[t.audience]?.label)} · ${esc(CONDITIONS[t.condition])}${t.box_id ? ' · ' + esc(t.box_id) : ''}${t.quantity > 1 ? ` · ${t.quantity} left` : ''}${isNewStock(t) ? ' · <span class="stock-tag inline">New stock</span>' : ''}${needsTillPhoto(t) ? ' · <span class="warn-text">Added at the till: needs a photo</span>' : ''}
             <span class="pill ${t.status}">${STATUS_LABEL[t.status]}</span></div></div>
         ${canQuick(t) ? `<div class="quick-price" data-quick="${t.id}">
-          <label class="qp-box"><span>Price K</span><input type="number" inputmode="numeric" min="1" data-qp="price" value="${t.price}" aria-label="Price of ${esc(t.name)}"></label>
+          <label class="qp-box"><span><i class="qp-word">Price </i>K</span><input type="number" inputmode="numeric" min="1" data-qp="price" value="${t.price}" aria-label="Price of ${esc(t.name)}"></label>
           <label class="qp-box"><span>Off</span><input type="number" inputmode="decimal" min="0" data-qp="off" value="" placeholder="0" aria-label="Discount on ${esc(t.name)}"></label>
           <div class="qp-unit" role="group" aria-label="Discount in kwacha or percent"><button type="button" data-qp-unit="k" aria-pressed="${qpUnit === 'k'}">K</button><button type="button" data-qp-unit="pct" aria-pressed="${qpUnit === 'pct'}">%</button></div>
           <span class="qp-sum" data-qp="sum">${special ? `Special ${kwacha(p)}` : ''}</span>
