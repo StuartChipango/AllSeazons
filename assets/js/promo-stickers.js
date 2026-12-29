@@ -196,10 +196,11 @@ export async function drawPromoTag(ctx, { look, label, value = '', face = 'santa
 }
 
 // The promo pack's toy pictures: the sticker alone in the top left corner,
-// in the logo's own spot and no bigger than the logo with its edge (about
-// 220 x 140 of the 1080 picture), so it never covers the toy. Wide stickers
-// fill the width, tall ones the height. (His word, 29 Dec 2026.)
-export const CORNER_BOX = { x: 8, y: 4, w: 220, h: 140 };
+// in the logo's own spot and the same size as the logo with its white edge
+// (the same area, about 230 x 125 of the 1080 picture, never wider than 230
+// or taller than 175), so it shows clearly but never covers the toy.
+// (His word, 29 Dec 2026.)
+export const CORNER_BOX = { x: 8, y: 4, area: 230 * 125, maxW: 230, maxH: 175 };
 export async function drawCornerSticker(ctx, look, value = '', face = 'santa') {
   let img;
   let ratio;
@@ -210,9 +211,10 @@ export async function drawCornerSticker(ctx, look, value = '', face = 'santa') {
     img = await stickerCanvas(look.sticker, value, 420);
     ratio = img.width / img.height;
   }
-  const { x, y, w: bw, h: bh } = CORNER_BOX;
-  let h = bh;
-  let w = h * ratio;
-  if (w > bw) { w = bw; h = w / ratio; }
+  const { x, y, area, maxW, maxH } = CORNER_BOX;
+  let w = Math.sqrt(area * ratio);
+  let h = w / ratio;
+  if (w > maxW) { w = maxW; h = w / ratio; }
+  if (h > maxH) { h = maxH; w = h * ratio; }
   ctx.drawImage(img, x, y, w, h);
 }
