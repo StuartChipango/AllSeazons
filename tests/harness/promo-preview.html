@@ -77,6 +77,11 @@ const cards = [];
 for (const t of facts.toys) { try { cards.push({ img: await loadBitmap(await (await fetch(t.url)).blob()), price: t.price, was: t.was }); } catch {} }
 const pack = document.getElementById('pack');
 pack.append(renderCover({ ...facts, cards }, images, 1080));
+if (q.get('compare') && pool[0]) {
+  // The usual picture, with the logo, to compare the size.
+  const image = await loadBitmap(await (await fetch(photo(pool[0].photo_path || pool[0].image_path))).blob());
+  pack.append(await renderFrame({ image, name: pool[0].name, audience: pool[0].audience, condition: pool[0].condition }));
+}
 for (const t of pool.slice(0, Number(q.get('posts') || 5))) {
   // As the promo pack makes them: the frame drawn fresh from the website's
   // plain photo, no logo, the sticker in its place, no price on the picture.
