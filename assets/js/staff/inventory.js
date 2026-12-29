@@ -132,7 +132,7 @@ function render() {
   // that type's pack, cover first, for an ad about the type.
   const packBtn = $('#socialPack', root);
   const range = pickedRange();
-  const packName = [filter.category, range && rangeText(range)].filter(Boolean).join(', ');
+  const packName = [filter.category, range && (range.min === range.max ? kwacha(range.min) : rangeText(range))].filter(Boolean).join(', ');
   if (packBtn && packBtn.dataset.busy !== '1') packBtn.textContent = packName ? `Social pack: ${packName}` : 'Social media pack';
   $('#fPrice', root).innerHTML = priceMenu();
   const value = list.filter((t) => ['available', 'reserved'].includes(t.status)).reduce((s, t) => s + effectivePrice(t) * t.quantity, 0);
@@ -256,7 +256,7 @@ async function bulk(action, button) {
 // same amount. Toys on hold or sold keep their price (their order has it).
 function changePrices(picked) {
   const prices = [...new Set(picked.map((t) => t.price))].sort((a, b) => a - b);
-  const now = prices.length === 1 ? `All are ${kwacha(prices[0])} now.` : `Now ${kwacha(prices[0])} to ${kwacha(prices[prices.length - 1])}.`;
+  const now = prices.length === 1 ? `Full price now ${kwacha(prices[0])} for all.` : `Full price now ${kwacha(prices[0])} to ${kwacha(prices[prices.length - 1])}.`;
   const specials = picked.filter((t) => t.sale_price !== null && t.sale_price !== undefined && !['reserved', 'sold'].includes(t.status)).length;
   const held = picked.filter((t) => ['reserved', 'sold'].includes(t.status)).length;
   let how = 'set';
@@ -266,7 +266,7 @@ function changePrices(picked) {
     <div class="field"><span>How</span>${seg('how', how, [['set', 'Same new price'], ['up', 'Raise by'], ['down', 'Lower by']])}</div>
     <label class="field"><span id="amountLabel">New price (K)</span><input type="number" inputmode="numeric" min="1" id="newPrice" required></label>
     <div class="tiers price-tiers" id="tierPicks">${shared.tiers.map((p) => `<button type="button" class="chip" data-tier="${p}">${kwacha(p)}</button>`).join('')}</div>
-    ${specials ? `<label class="field"><input type="checkbox" id="endSpecials" style="width:auto;min-height:0"> Also take off the special price (${specials} ha${specials === 1 ? 's' : 've'} one)</label>
+    ${specials ? `<label class="field" style="display:flex;gap:10px;align-items:center;flex-direction:row"><input type="checkbox" id="endSpecials" style="width:auto;min-height:0;flex:none"> Also take off the special price (${specials} ha${specials === 1 ? 's' : 've'} one)</label>
       <p class="mt" style="color:var(--muted);font-size:13px">A special price that would be the same as or higher than the new price comes off by itself.</p>` : ''}
     <p class="lead" id="priceSum" style="margin:12px 0"></p>
     <div class="row-actions"><button type="button" class="btn ghost" id="pcCancel">Go back</button><button type="button" class="btn" id="pcSave">Change prices</button></div>`);
@@ -279,8 +279,11 @@ function changePrices(picked) {
     const count = groups.reduce((a, g) => a + g.ids.length, 0);
     const after = picked.filter((t) => groups.some((g) => g.ids.includes(t.id))).map((t) => (how === 'set' ? n : how === 'up' ? t.price + n : t.price - n));
     const low = Math.min(...after); const high = Math.max(...after);
+    // Toys whose special stays on: parents still pay the special price.
+    const keep = picked.filter((t) => groups.some((g) => g.ids.includes(t.id) && !('sale_price' in g.changes)) && t.sale_price !== null && t.sale_price !== undefined).length
+      + picked.filter((t) => !groups.some((g) => g.ids.includes(t.id)) && !skipped.includes(t) && t.sale_price !== null && t.sale_price !== undefined).length;
     $('#priceSum', body).textContent = !count ? 'No price changes.'
-      : `${count} price${count === 1 ? '' : 's'} change${count === 1 ? 's' : ''} to ${low === high ? kwacha(low) : `${kwacha(low)} to ${kwacha(high)}`}.${skipped.length - held > 0 ? ` ${skipped.length - held} would go to K0 or below and stay as they are.` : ''}`;
+      : `${count} price${count === 1 ? '' : 's'} change${count === 1 ? 's' : ''} to ${low === high ? kwacha(low) : `${kwacha(low)} to ${kwacha(high)}`}.${skipped.length - held > 0 ? ` ${skipped.length - held} would go to K0 or below and stay as they are.` : ''}${keep ? ` ${keep} keep${keep === 1 ? 's its' : ' their'} special price.` : ''}`;
   };
   $$('[data-seg="how"]', body).forEach((b) => b.onclick = () => {
     how = b.dataset.value;

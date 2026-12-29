@@ -741,3 +741,10 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .alert-nudge span { font-weight: 700; font-size: 15px; white-space: nowrap; }
 .q-head { align-items: center; }
 .q-head .q-clear { margin-left: auto; }
+/* Stock page on a phone: the ticked-toys buttons sit in one row that slides
+   sideways, so the bar no longer covers half the list. */
+@media (max-width: 820px) {
+  #invBody .bulkbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #invBody .bulkbar::-webkit-scrollbar { display: none; }
+  #invBody .bulkbar > * { flex: none; }
+}
