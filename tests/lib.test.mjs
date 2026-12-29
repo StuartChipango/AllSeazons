@@ -241,6 +241,20 @@ test('shop links: a toy type and a catalog round-trip through the link', async (
   const many = Array.from({ length: 80 }, (_, i) => `AS-${String(i).padStart(4, '0')}`);
   assert.equal(readShopLink(new URL(shopLink(base, { catalog: { codes: many, title: 'x' } })).search).catalog.codes.length, CATALOG_MAX);
   assert.equal(readShopLink('?toys=AS-0001').catalog.title, 'Our pick of toys');
+
+  // Promo toys only (?deal=1) round-trips; anything else is ignored.
+  const deals = shopLink(base, { filter: { category: 'Learning Toys', deal: true } });
+  assert.equal(deals, 'https://allseazons.shop/?cat=Learning+Toys&deal=1');
+  assert.deepEqual(readShopLink(new URL(deals).search).filter, { category: 'Learning Toys', deal: true });
+  assert.deepEqual(readShopLink('?deal=yes').filter, {});
+});
+
+test('isDeal: a toy costs less than its usual price now', async () => {
+  const { isDeal } = await import('../assets/js/lib.js');
+  assert.equal(isDeal({ price: 100, sale_price: 80, status: 'available' }), true);
+  assert.equal(isDeal({ price: 100, sale_price: null, status: 'available' }), false);
+  assert.equal(isDeal({ price: 100, sale_price: 100, status: 'available' }), false);
+  assert.equal(isDeal({ price: 100, sale_price: 80, status: 'sold' }), false);
 });
 
 test('waChatLink opens the customer chat directly, WhatsApp Business first on Android', () => {

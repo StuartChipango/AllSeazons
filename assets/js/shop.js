@@ -1,6 +1,6 @@
 import { supabase, imageUrl, friendlyError, configured } from './db.js';
 import {
-  esc, kwacha, effectivePrice, isSpecial, isNewStock, toyPromo, promoFace, waLink, orderMessage,
+  esc, kwacha, effectivePrice, isDeal, isSpecial, isNewStock, toyPromo, promoFace, waLink, orderMessage,
   CONDITIONS, AGES, PAYMENTS, holdLabel, holdEnd, isShopOpen, nextOpenLabel, phoneSpaced, storagePolicy, waitsAtShop, upsellPicks, shopLink, readShopLink,
   similarToys, yangoRange, hoursLabel, SHOP, codeDiscount, isMomo, momoFee, momoLabel, kwachaExact,
   platinumGuide, PACKING_LABEL, PLATINUM_LABEL,
@@ -19,7 +19,7 @@ const state = {
   towns: [],
   // Promos running now (such as the Christmas Promo), by id.
   promos: new Map(),
-  filter: { who: '', condition: '', budget: 0, category: '', age: '', q: '', sort: 'new' },
+  filter: { who: '', condition: '', budget: 0, category: '', age: '', deal: false, q: '', sort: 'new' },
   // A hand-picked catalog opened from a link: { title, note, codes }.
   catalog: null,
   cart: load('as_cart', []),
@@ -247,10 +247,27 @@ function renderCats() {
   const short = (label) => label.split(/\s*[&,/]\s*/)[0];
   const chip = (value, icon, label, k) => `<button type="button" class="fchip type" data-cat="${esc(value)}" aria-pressed="${pressed(f.category, value)}" aria-label="${esc(label)}, ${n(k)}"><span aria-hidden="true">${icon}</span>${esc(short(label))}${value ? `<small>${k}</small>` : ''}</button>`;
   // "All toys" stays in place; the toy types slide sideways next to it.
-  const allHtml = chip('', '🎁', 'All toys', all);
+  const allHtml = chip('', '🎁', 'All toys', all) + dealChipHtml();
   if ($('#allChip').innerHTML !== allHtml) $('#allChip').innerHTML = allHtml;
   const html = [...known, ...extra].map((c) => chip(c, likeIcon(c), c, counts.get(c) || 0)).join('');
   if ($('#cats').innerHTML !== html) $('#cats').innerHTML = html;
+}
+
+// How many toys are on a promo or a special price now, for the other
+// choices the parent has made. null while only the first screen is in.
+function dealCount(f = state.filter) {
+  if (state.partial) return null;
+  return state.toys.filter((t) => isDeal(t) && matches(t, { noSearch: true }, { ...f, deal: false, q: '' })).length;
+}
+// "Promos" sits next to "All toys", so a parent who came for the deals sees
+// it at once. It hides when nothing is on a promo, so nobody lands on an
+// empty page.
+function dealChipHtml() {
+  const f = state.filter;
+  const n = dealCount();
+  const running = state.partial ? state.promos.size > 0 || state.toys.some(isDeal) : state.toys.some(isDeal);
+  if (!running && !f.deal) return '';
+  return `<button type="button" class="fchip deal" data-deal aria-pressed="${f.deal}" aria-label="Toys on promo${n != null ? `, ${n} ${n === 1 ? 'toy' : 'toys'}` : ''}"><span aria-hidden="true">🏷️</span>Promos${n != null ? `<small>${n}</small>` : ''}</button>`;
 }
 
 // An arrow at the end of a sliding row while there is more to see.
@@ -265,7 +282,7 @@ function updateArrows() {
 
 const isFiltered = () => {
   const f = state.filter;
-  return Boolean(f.who || f.category || f.age || f.budget || f.condition);
+  return Boolean(f.who || f.category || f.age || f.budget || f.condition || f.deal);
 };
 
 // "Cars & Vehicles for a girl, up to K100" for the heading over the results.
@@ -277,6 +294,7 @@ function describe() {
   if (f.who === 'baby') parts.push('for a baby');
   const more = [];
   if (f.age) more.push(`age ${ageWords(f.age)}`);
+  if (f.deal) parts.push('on promo');
   if (f.budget) more.push(`up to ${kwacha(f.budget)}`);
   if (f.condition) more.push(CONDITIONS[f.condition].toLowerCase());
   return parts.join(' ') + (more.length ? `, ${more.join(', ')}` : '');
@@ -291,6 +309,7 @@ function matches(t, { ignoreCategory = false, noSearch = false } = {}, f = state
   if (!ignoreCategory && f.category && t.category !== f.category) return false;
   if (f.age && t.age_range !== f.age) return false;
   if (f.budget && effectivePrice(t) > f.budget) return false;
+  if (f.deal && !isDeal(t)) return false;
   // Forgiving search: spelling slips, plurals and related words (search.js).
   if (f.q && !noSearch && !scoreToy(t, f.q)) return false;
   return true;
@@ -1099,6 +1118,7 @@ const FINDER_ASKS = {
       { value: '100', label: 'Up to K100', text: 'K100' },
       { value: '200', label: 'Up to K200', text: 'K200' },
       { value: '0', label: 'Any price', sub: 'Show me everything', icon: '✨' },
+      { value: 'deal', label: 'Promo toys only', sub: 'Lower prices right now', icon: '🏷️', cls: 'deal' },
     ],
   },
 };
@@ -1152,10 +1172,14 @@ function renderFinder() {
   const counted = !state.partial && state.toys.length > 0;
   const toyWord = (n) => `${n} ${n === 1 ? 'toy' : 'toys'}`;
   const options = ask.options.map((o) => {
-    const n = counted ? finderCount(finderDraft({ [key]: key === 'budget' ? Number(o.value) : o.value })) : null;
+    const n = counted ? finderCount(finderDraft(finderValue(key, o.value))) : null;
     // A choice with no toys at all would be a dead end: leave it out.
     // "Either" and "Any price" always stay.
     if (n === 0 && o.value && o.value !== '0') return '';
+    // Already only promo toys (a ?deal=1 link): no need to offer it again.
+    if (o.value === 'deal' && state.filter.deal) return '';
+    // Nothing on a promo yet (first screen still loading): leave it out.
+    if (o.value === 'deal' && !counted && !state.promos.size) return '';
     const sub = [o.sub, n != null ? toyWord(n) : ''].filter(Boolean).join(' · ');
     return `<button type="button" class="fopt ${o.cls || ''}" data-finder-pick="${key}" data-value="${esc(o.value)}">
       <span class="fopt-icon${o.text ? ' txt' : ''}" aria-hidden="true">${o.text ? esc(o.text) : o.icon}</span>
@@ -1163,6 +1187,14 @@ function renderFinder() {
       <span class="fopt-go" aria-hidden="true">›</span>
     </button>`;
   }).join('');
+  // On the first question, a quick way straight to the promos for a parent
+  // who came for them. Hidden when nothing is on a promo.
+  const deals = finder.step === 0 && !state.filter.deal ? dealCount(finderDraft({ deal: false })) : null;
+  const shortcut = deals ? `<button type="button" class="fopt deal finder-deals" data-finder-deals>
+      <span class="fopt-icon" aria-hidden="true">🏷️</span>
+      <span class="fopt-words"><b>Just show me the promos</b><small>${deals} ${deals === 1 ? 'toy' : 'toys'} at a lower price now</small></span>
+      <span class="fopt-go" aria-hidden="true">›</span>
+    </button>` : '';
   const total = finder.asks.length;
   const dots = finder.asks.map((_, i) => `<i class="${i < finder.step ? 'past' : i === finder.step ? 'here' : ''}"></i>`).join('');
   const cat = state.filter.category;
@@ -1178,14 +1210,23 @@ function renderFinder() {
       <p class="finder-kicker">${esc(kicker)}</p>
       <h2 id="finderTitle">${esc(ask.title)}</h2>
       <div class="finder-opts">${options}</div>
+      ${shortcut ? `<p class="finder-or">or</p>${shortcut}` : ''}
       <button type="button" class="finder-skip" data-finder-skip>Skip, show me all the toys</button>
     </div>`;
   const body = $('#finderBody');
   if (body.innerHTML !== html) body.innerHTML = html;
 }
 
+// What one finder choice sets. "Promo toys only" is on the budget step:
+// any price, only toys on a promo or a special price.
+function finderValue(key, value) {
+  if (key !== 'budget') return { [key]: value };
+  if (value === 'deal') return { budget: 0, deal: true };
+  return { budget: Number(value) || 0, deal: state.filter.deal };
+}
+
 function finderPick(key, value) {
-  finder.picks[key] = key === 'budget' ? Number(value) : value;
+  Object.assign(finder.picks, finderValue(key, value));
   if (finder.step < finder.asks.length - 1) {
     finder.step++;
     renderFinder();
@@ -1222,7 +1263,7 @@ function finderSections(list, soldSection) {
   if (n) {
     const inList = new Set(list.map((t) => t.id));
     // Same child (age, boy or girl), any kind of toy and any price.
-    const rest = sorted(state.toys.filter((t) => !inList.has(t.id) && matches(t, { noSearch: true }, { ...f, category: '', budget: 0, condition: '', q: '' })));
+    const rest = sorted(state.toys.filter((t) => !inList.has(t.id) && matches(t, { noSearch: true }, { ...f, category: '', budget: 0, condition: '', deal: false, q: '' })));
     const forWho = f.who === 'boy' ? 'a boy' : f.who === 'girl' ? 'a girl' : '';
     const restTitle = forWho || ageWord ? `More for ${[forWho, ageWord].filter(Boolean).join(', ')}` : 'More toys in the shop';
     return [
@@ -1236,7 +1277,7 @@ function finderSections(list, soldSection) {
     return [{ key: 'pick', main: true, clear: true, noCount: true, icon: '🎯', sub, title: 'Toys that match', toys: [] }];
   }
   // Closest first: any price, then any child, then any kind of toy.
-  const tries = [{ budget: 0 }, { budget: 0, who: '' }, { budget: 0, who: '', category: '' }];
+  const tries = [{ budget: 0 }, { budget: 0, deal: false }, { budget: 0, deal: false, who: '' }, { budget: 0, deal: false, who: '', category: '' }];
   let near = [];
   for (const t of tries) {
     near = state.toys.filter((toy) => matches(toy, { noSearch: true }, { ...f, ...t, q: '' }));
@@ -1293,6 +1334,12 @@ document.addEventListener('click', (e) => {
     finderPick(el.dataset.finderPick, el.dataset.value);
     return;
   }
+  if (el.dataset.finderDeals !== undefined) {
+    finder.picks = { deal: true };
+    finder.done = true;
+    $('#finderDialog').close();
+    return;
+  }
   if (el.dataset.finderBack !== undefined) {
     finder.step = Math.max(0, finder.step - 1);
     renderFinder();
@@ -1301,6 +1348,14 @@ document.addEventListener('click', (e) => {
   if (el.dataset.finderSkip !== undefined) {
     finder.picks = {};
     $('#finderDialog').close();
+    return;
+  }
+  if (el.dataset.deal !== undefined) {
+    state.catalog = null;
+    state.filter.deal = !state.filter.deal;
+    unfolded.delete('pick');
+    render({ reset: true });
+    scrollToSections();
     return;
   }
   if (el.dataset.cat !== undefined) {
@@ -1327,7 +1382,7 @@ document.addEventListener('click', (e) => {
     state.filter[key] = key === 'budget' ? Number(el.dataset.value) : el.dataset.value;
     render({ reset: true });
   } else if (el.dataset.clear !== undefined) {
-    Object.assign(state.filter, { who: '', category: '', age: '', condition: '', budget: 0, sort: 'new', q: '' });
+    Object.assign(state.filter, { who: '', category: '', age: '', condition: '', budget: 0, deal: false, sort: 'new', q: '' });
     state.catalog = null;
     state.found = false;
     searchBox.set('');

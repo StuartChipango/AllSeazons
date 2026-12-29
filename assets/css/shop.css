@@ -448,3 +448,14 @@ summary::-webkit-details-marker { display: none; }
 .fopt.both .fopt-icon { background: linear-gradient(135deg, var(--pink) 0 50%, var(--blue) 50% 100%); }
 .promo-line .promo-tag .face.sticker { width: 86px; margin: -28px -32px -18px -4px; }
 .promo-line .promo-tag .face.sticker[class*="s-mascot"] { width: 76px; margin-top: -40px; }
+
+/* Promos: a chip next to "All toys" and a choice in the toy finder, in the
+   promo tag's red so a parent who came for the deals spots it. */
+#allChip { display: flex; gap: 8px; }
+.fchip.deal { background: var(--promo); color: #fff; }
+.fchip.deal small { color: var(--ink); }
+.fchip.deal[aria-pressed="true"] { background: var(--ink); box-shadow: 0 2px 0 var(--promo); }
+.fopt.deal { background: #fff; border-color: var(--promo); box-shadow: 0 3px 0 var(--promo); }
+.fopt.deal .fopt-icon { background: var(--promo); border-color: var(--promo); }
+.fopt.deal b { color: var(--promo); }
+.finder-or { margin: 12px 0 8px; text-align: center; font: 700 15px var(--display); color: var(--ink-2); }

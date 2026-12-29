@@ -102,6 +102,8 @@ export function kwacha(n) {
 }
 
 export const effectivePrice = (toy) => (toy.sale_price ?? null) !== null ? toy.sale_price : toy.price;
+// A toy on a promo or a special price: it costs less than its usual price now.
+export const isDeal = (toy) => toy.status !== 'sold' && effectivePrice(toy) < toy.price;
 // Paid toys are kept for a while, then a small storage fee per toy per day.
 export const STORAGE = { hours: 72, feePerDay: 10 };
 export const storagePolicy = (short = false) => short
@@ -822,6 +824,8 @@ export function readShopLink(search = '') {
   const upto = parseInt(q.get('upto'), 10);
   if (upto > 0) filter.budget = upto;
   if (CONDITIONS[q.get('cond')]) filter.condition = q.get('cond');
+  // Only toys on a promo or a special price (?deal=1).
+  if (q.get('deal') === '1') filter.deal = true;
   const codes = [...new Set(String(q.get('toys') || '').split(',').map((c) => c.trim()).filter(codeOk))].slice(0, CATALOG_MAX);
   const raw = String(q.get('code') || '').trim().toUpperCase();
   const discount = /^[A-Z0-9-]{3,20}$/.test(raw) ? raw : '';
@@ -850,5 +854,6 @@ export function shopLink(base, { filter = {}, catalog = null } = {}) {
   if (AGES.includes(filter.age)) p.set('age', filter.age);
   if (filter.budget > 0) p.set('upto', String(Math.round(filter.budget)));
   if (CONDITIONS[filter.condition]) p.set('cond', filter.condition);
+  if (filter.deal) p.set('deal', '1');
   return url.href;
 }
