@@ -1,8 +1,20 @@
 /* Shop: phone first, one clear path from toy to WhatsApp. */
 .announce {
-  background: var(--ink); color: #fff; text-align: center;
-  padding: 8px 16px; font-size: 14px; font-weight: 700;
+  /* The brand camouflage (master pink and blue) with the faint mascot line
+     drawings, and the words in Fredoka 3D lettering like the posts: white
+     face, ink outline, a pink and a blue layer stepping down to the right. */
+  background: url(../img/pattern/mascots.png) center / 220px auto, url(../img/pattern/camo-bar.svg) center / cover, var(--blue);
+  color: #fff; text-align: center;
+  padding: 11px 16px 14px; border-bottom: 2.5px solid var(--ink);
+  font: 700 22px/1.15 var(--display); letter-spacing: .3px;
+  text-shadow:
+    -1.5px 0px 0 var(--ink), 1.5px 0px 0 var(--ink), 0px -1.5px 0 var(--ink), 0px 1.5px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink), 1px 1px 0 var(--ink),
+    2.5px 2.5px 0 var(--pink),
+    1.0px 2.5px 0 var(--ink), 4.0px 2.5px 0 var(--ink), 2.5px 1.0px 0 var(--ink), 2.5px 4.0px 0 var(--ink), 1.5px 1.5px 0 var(--ink), 3.5px 1.5px 0 var(--ink), 1.5px 3.5px 0 var(--ink), 3.5px 3.5px 0 var(--ink),
+    5px 5px 0 var(--blue),
+    3.5px 5px 0 var(--ink), 6.5px 5px 0 var(--ink), 5px 3.5px 0 var(--ink), 5px 6.5px 0 var(--ink), 4px 4px 0 var(--ink), 6px 4px 0 var(--ink), 4px 6px 0 var(--ink), 6px 6px 0 var(--ink);
 }
+@media (max-width: 370px) { .announce { font-size: 19px; } }
 
 .code-bar {
   background: var(--pink); color: var(--ink); text-align: center;
@@ -29,15 +41,11 @@
 
 .wrap { max-width: 1200px; margin: 0 auto; padding: 0 16px 120px; }
 
-/* Why parents can trust us: the lowest price, then four short promises. */
+/* The lowest price on sale, under the search. */
 .trust { margin: 12px 0 0; }
 .trust-head { margin: 0; font: 600 21px/1.2 var(--display); }
 .trust-head b { font-weight: 700; white-space: nowrap; background: var(--yellow); border: 2px solid var(--ink); border-radius: 10px; padding: 0 7px; box-shadow: 0 2px 0 var(--ink); }
-.trust-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, max-content); justify-content: space-between; gap: 5px 10px; font: 600 14px/1.25 var(--body); color: var(--ink-2); }
-.trust-list li { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
-.trust-list span { font-size: 15px; line-height: 1; flex: none; }
-@media (max-width: 370px) { .trust-head { font-size: 19px; } .trust-list { font-size: 13px; gap: 5px 6px; } .trust-list span { font-size: 13px; } }
-@media (min-width: 760px) { .trust-list { grid-template-columns: repeat(4, auto); justify-content: start; gap: 6px 22px; } }
+@media (max-width: 370px) { .trust-head { font-size: 19px; } }
 
 /* How to buy, on one short line. */
 .steps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; gap: 6px; justify-content: space-between; font: 600 14px/1.15 var(--body); color: var(--ink-2); }
