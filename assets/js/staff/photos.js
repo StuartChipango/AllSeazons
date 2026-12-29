@@ -79,10 +79,11 @@ export async function framedBlob(toy, scale = 2) {
   return blob;
 }
 // The same picture as a canvas, for drawing more on it (the promo tag).
-export async function framedCanvas(toy, scale = 2) {
+// logo: false leaves the logo off (the promo pack puts the promo's sticker there).
+export async function framedCanvas(toy, scale = 2, { logo = true } = {}) {
   const src = await sourceImage(toy, { keep: false });
   return renderFrame({ ...src, name: toy.name, tagline: toy.tagline, audience: toy.audience,
-    condition: toy.condition, focus: toy.focus, framing: toy.framing, scale });
+    condition: toy.condition, focus: toy.focus, framing: toy.framing, scale, logo });
 }
 
 async function uploadCanvas(path, canvas) {

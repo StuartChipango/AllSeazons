@@ -973,7 +973,8 @@ export function guessFocus(image) {
 
 // scale: 1 makes 1080 x 1080, 2 makes 2160 x 2160 (the "Best quality" download).
 // framing: manual zoom and position (see cleanFraming); overrides focus.
-export async function renderFrame({ image, name, tagline = null, audience = 'neutral', condition = 'used', look = 'classic', focus = null, cutout = null, plate = null, framing = null, scale = 1 }) {
+// logo: false leaves the logo off (a promo pack puts the promo's sticker there).
+export async function renderFrame({ image, name, tagline = null, audience = 'neutral', condition = 'used', look = 'classic', focus = null, cutout = null, plate = null, framing = null, scale = 1, logo = true }) {
   const fonts = await loadFrameFonts();
   await loadLogo();
   const style = STYLE[audience] ? audience : 'neutral';
@@ -1031,7 +1032,7 @@ export async function renderFrame({ image, name, tagline = null, audience = 'neu
   sharpen(ctx, WIN.x - 4, WIN.y - 4, WIN.w + 8, WIN.h + 8);
 
   drawFrameBand(ctx, style);
-  await drawLogo(ctx, 14, 12, 202, bubble, scale);
+  if (logo) await drawLogo(ctx, 14, 12, 202, bubble, scale);
   drawBadge(ctx, isNew ? 'New' : 'Used', { family: fonts.bold });
 
   // Pop-out: the parts of the toy outside the window, drawn over the frame

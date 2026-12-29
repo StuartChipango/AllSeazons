@@ -7,10 +7,10 @@ import { kwacha, CONDITIONS, effectivePrice, shopLink, pricePackTitle, inPriceRa
 import { imageUrl, friendlyError } from '../db.js';
 import { toast, confirmBox, busy } from './ui.js';
 import { framedCanvas } from './photos.js';
-import { canvasBlob, loadBitmap } from '../frame.js';
+import { canvasBlob, loadBitmap, renderFrame } from '../frame.js';
 import { prefs } from './prefs.js';
 import { makeZip } from '../unzip.js';
-import { promoLook, promoOff, stickerCanvas, drawPromoTag, hasNumber } from '../promo-stickers.js';
+import { promoLook, promoOff, stickerCanvas, drawCornerSticker, hasNumber } from '../promo-stickers.js';
 
 // The framed pictures (the ones with the brand frame and name) are for
 // Facebook, Instagram, WhatsApp status and so on; the website shows the
@@ -92,7 +92,7 @@ export async function socialPack(list, button, { category = '', range = null, pr
       busy(button, true, `Making pack… ${i + 1}/${picks.length}`);
       let data = null;
       if (promo) {
-        data = await promoPicture(t, look, promo.label, best);
+        data = await promoPicture(t, look, best);
       } else if (best && t.raw_path) {
         try { data = new Uint8Array(await (await framedBlob(t, 2)).arrayBuffer()); } catch { data = null; }
       }
@@ -105,7 +105,9 @@ export async function socialPack(list, button, { category = '', range = null, pr
       files.push({ name: `${num}-${slugOf(t.name) || 'toy'}.jpg`, data });
       const link = new URL(`../#${encodeURIComponent(t.code)}`, location.href).href;
       captions.push([`${num}. ${t.name}${t.tagline ? ` (${t.tagline})` : ''}`,
-        `${kwacha(effectivePrice(t))}${promo && effectivePrice(t) < t.price ? ` (was ${kwacha(t.price)}, ${promo.label})` : ''} · ${CONDITIONS[t.condition]}${t.age_range ? ` · ${t.age_range} yrs` : ''}`,
+        promo && effectivePrice(t) < t.price
+          ? `${promo.label}: ${promoOff(t)} off. Now ${kwacha(effectivePrice(t))}, was ${kwacha(t.price)} · ${CONDITIONS[t.condition]}${t.age_range ? ` · ${t.age_range} yrs` : ''}`
+          : `${kwacha(effectivePrice(t))} · ${CONDITIONS[t.condition]}${t.age_range ? ` · ${t.age_range} yrs` : ''}`,
         t.description || '', `Order: ${link}`].filter(Boolean).join('\n'));
     }
     const text = captions.join('\n\n') + '\n';
@@ -158,34 +160,42 @@ function commonOff(list) {
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || '';
 }
 
-// A toy's picture for a promo pack: the framed picture with the promo's tag
-// (sticker and name in its colour) under the logo, and the promo price, with
-// the old one, in the gold blob on the right, as the website shows it.
-async function promoPicture(t, look, label, best) {
+// A toy's picture for a promo pack: the framed picture with the promo's
+// sticker (with the toy's own saving) where the logo usually sits. Prices go
+// in the captions, not on the picture. Made fresh from the original photo, or
+// from the website's plain photo when there is no original.
+// (His word, 29 Dec 2026: sticker in place of the logo, no price on the picture.)
+async function promoPicture(t, look, best) {
+  const scale = best ? 2 : 1;
   let canvas = null;
-  let scale = best ? 2 : 1;
   if (t.raw_path) {
-    try { canvas = await framedCanvas(t, scale); } catch { canvas = null; }
+    try { canvas = await framedCanvas(t, scale, { logo: false }); } catch { canvas = null; }
   }
+  if (!canvas && t.photo_path) {
+    const res = await fetch(imageUrl(t.photo_path));
+    if (res.ok) {
+      const image = await loadBitmap(await res.blob());
+      canvas = await renderFrame({ image, name: t.name, tagline: t.tagline, audience: t.audience, condition: t.condition, scale, logo: false });
+    }
+  }
+  let k = scale;
   if (!canvas) {
+    // Last resort: the saved social picture, with the sticker over its logo.
     const res = await fetch(imageUrl(t.image_path));
     if (!res.ok) throw new Error(`The picture of ${t.name} could not be downloaded.`);
     const img = await loadBitmap(await res.blob());
-    scale = (img.width || 1080) / 1080;
     canvas = document.createElement('canvas');
     canvas.width = img.width; canvas.height = img.height;
     canvas.getContext('2d').drawImage(img, 0, 0);
+    k = img.width / 1080;
   }
-  const ctx = canvas.getContext('2d');
-  ctx.save();
-  ctx.scale(scale, scale);
-  await drawPromoTag(ctx, { look, label, value: promoOff(t), face: promoFace(t), x: 124, y: 238, k: 1.45 });
-  const p = effectivePrice(t);
-  if (p < t.price) {
-    const { blobTag } = await import('../studio/cover.js');
-    blobTag(ctx, { x: 922, y: 690, k: 1.4, tilt: -0.08, top: `was ${kwacha(t.price)}`, words: kwacha(p) });
+  if (look.sticker !== 'none') {
+    const ctx = canvas.getContext('2d');
+    ctx.save();
+    ctx.scale(k, k);
+    await drawCornerSticker(ctx, look, promoOff(t), promoFace(t));
+    ctx.restore();
   }
-  ctx.restore();
   const blob = await canvasBlob(canvas, best ? 0.95 : 0.92);
   canvas.width = canvas.height = 0;
   return new Uint8Array(await blob.arrayBuffer());
