@@ -805,3 +805,11 @@ html.cam-open, html.cam-open body { overflow: hidden; }
   .stock-row .qp-sum { flex-basis: 100%; order: 9; }
   .stock-row .qp-end { order: 10; }
 }
+/* The same toy filters on Promos and Slow toys (toy-filters.js). */
+.tf-wrap { display: contents; }
+.tf-clear { font-size: 14px; }
+#slowFilters .sub { flex-basis: 100%; color: var(--muted); font-size: 13px; }
+/* Promos: % off, K off or a new price, as one switch on the dark bar. */
+.promo-kind { border-color: #fff; }
+.promo-kind button { padding: 0 10px; font-size: 14px; min-height: 38px; }
+.promo-kind button[aria-pressed=true] { background: var(--yellow); color: var(--ink); }
