@@ -1,4 +1,5 @@
-import { esc, kwacha, AGES, AUDIENCES, CONDITIONS, effectivePrice, isNewStock, parseCsv, toCsv, legacyRowToToy, shopLink } from '../lib.js';
+import { esc, kwacha, AGES, AUDIENCES, CONDITIONS, effectivePrice, isNewStock, parseCsv, toCsv, legacyRowToToy, shopLink,
+  priceRange, inPriceRange, stockPriceOptions, pricePackTitle, priceWords, sortByPrice, batchPriceChanges, rangeLabel } from '../lib.js';
 import { supabase, imageUrl, friendlyError } from '../db.js';
 import { shared, refreshBadges, can } from './app.js';
 import { $, $$, toast, openPanel, closePanel, confirmBox, seg, download, busy, dateLabel } from './ui.js';
@@ -13,7 +14,12 @@ import { openCatalog } from './catalog.js';
 const STATUS_LABEL = {
   available: 'In shop', review: 'Needs review', reserved: 'On hold', sold: 'Sold', damaged: 'Damaged', hidden: 'Hidden',
 };
-const filter = { q: '', status: 'instock', audience: '', condition: '', category: '', box: '' };
+// price: '' (any), 'r:51-100' (a range), 'p:80' (one price) or 'custom'
+// (from min to max). sort: 'new', 'low' (cheapest first) or 'high'.
+const filter = { q: '', status: 'instock', audience: '', condition: '', category: '', box: '', price: '', min: '', max: '', sort: 'new' };
+const pickedRange = () => priceRange(filter.price, filter);
+// "at K80", "up to K50", "K51 to K100", "over K500".
+const rangeText = (r) => (r.min === r.max || r.max === Infinity || !r.min ? priceWords(r) : rangeLabel(r.min, r.max));
 let root = null;
 let toys = [];
 const selected = new Set();
@@ -43,8 +49,9 @@ async function load() {
 // Typed in at the till: off the website until it has a photo.
 const needsTillPhoto = (t) => Boolean(t.till_added_at) && !t.image_path;
 
-function matches(t) {
+function matches(t, { anyPrice = false } = {}) {
   const f = filter;
+  if (!anyPrice && !inPriceRange(t, pickedRange())) return false;
   if (f.status === 'instock' && !['available', 'reserved'].includes(t.status)) return false;
   if (f.status === 'till' && !needsTillPhoto(t)) return false;
   if (f.status && !['instock', 'till'].includes(f.status) && t.status !== f.status) return false;
@@ -58,8 +65,23 @@ function matches(t) {
 // The toys the filters and search pick, best search matches first.
 // Search forgives spelling slips and finds related words (search.js).
 function listed() {
-  const list = toys.filter(matches);
-  return filter.q ? searchToys(list, filter.q) : { toys: list, close: false };
+  const list = toys.filter((t) => matches(t));
+  const found = filter.q ? searchToys(list, filter.q) : { toys: list, close: false };
+  return { ...found, toys: sortByPrice(found.toys, filter.sort) };
+}
+
+// The price menu: wide ranges, then every price a toy is at now, each with
+// how many toys (of the other filters) it holds.
+function priceMenu() {
+  const { ranges, prices } = stockPriceOptions(toys.filter((t) => matches(t, { anyPrice: true })));
+  const opt = (o) => `<option value="${o.value}" ${filter.price === o.value ? 'selected' : ''}>${esc(o.label)} (${o.count})</option>`;
+  // A price picked before that no toy is at now stays in the menu.
+  const lost = filter.price.startsWith('p:') && !prices.some((o) => o.value === filter.price)
+    ? opt({ value: filter.price, label: kwacha(filter.price.slice(2)), count: 0 }) : '';
+  return `<option value="">Any price</option>
+    <optgroup label="Price range">${ranges.map(opt).join('')}</optgroup>
+    <optgroup label="One price">${lost}${prices.map(opt).join('')}</optgroup>
+    <option value="custom" ${filter.price === 'custom' ? 'selected' : ''}>Choose from and to…</option>`;
 }
 
 // The top of the page (buttons, search box, filters) is drawn once; only the
@@ -89,6 +111,16 @@ function render() {
       <select id="fCondition"><option value="">Used and new</option>${Object.entries(CONDITIONS).map(([v, l]) => `<option value="${v}" ${filter.condition === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <select id="fCategory"><option value="">All types</option>${shared.categories.map((c) => `<option ${filter.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
       <select id="fBox"><option value="">All boxes</option>${shared.boxes.map((b) => `<option ${filter.box === b.id ? 'selected' : ''}>${esc(b.id)}</option>`).join('')}</select>
+      <select id="fPrice" aria-label="Price"></select>
+      <span class="price-custom" id="priceCustom" ${filter.price === 'custom' ? '' : 'hidden'}>
+        <label>From K<input type="number" inputmode="numeric" min="0" id="fMin" value="${esc(filter.min)}" placeholder="0"></label>
+        <label>to K<input type="number" inputmode="numeric" min="0" id="fMax" value="${esc(filter.max)}" placeholder="any"></label>
+      </span>
+      <select id="fSort" aria-label="Order">
+        <option value="new" ${filter.sort === 'new' ? 'selected' : ''}>Newest first</option>
+        <option value="low" ${filter.sort === 'low' ? 'selected' : ''}>Cheapest first</option>
+        <option value="high" ${filter.sort === 'high' ? 'selected' : ''}>Priciest first</option>
+      </select>
     </div>
     <div id="invBody"></div>
     <div class="mobile-more"><a class="btn ghost" href="../" target="_blank">View shop</a></div>`;
@@ -99,7 +131,10 @@ function render() {
   // Pick a type (Learning Toys…) and the pack button says so: one tap makes
   // that type's pack, cover first, for an ad about the type.
   const packBtn = $('#socialPack', root);
-  if (packBtn && packBtn.dataset.busy !== '1') packBtn.textContent = filter.category ? `Social pack: ${filter.category}` : 'Social media pack';
+  const range = pickedRange();
+  const packName = [filter.category, range && rangeText(range)].filter(Boolean).join(', ');
+  if (packBtn && packBtn.dataset.busy !== '1') packBtn.textContent = packName ? `Social pack: ${packName}` : 'Social media pack';
+  $('#fPrice', root).innerHTML = priceMenu();
   const value = list.filter((t) => ['available', 'reserved'].includes(t.status)).reduce((s, t) => s + effectivePrice(t) * t.quantity, 0);
   $('#invStories', root).innerHTML = `
       ${can('upload') ? '<a class="story" href="#upload"><div class="ring"><div class="in">📷</div></div>Snap</a>' : ''}
@@ -109,7 +144,10 @@ function render() {
       ${can('inventory') ? '<a class="story quiet" href="#slow"><div class="ring"><div class="in">⏳</div></div>Slow toys</a>' : ''}
 `;
   $('#invBody', root).innerHTML = `
-    <p class="lead" style="margin:0 0 10px">${found.close ? `No toy matches every word of “${esc(filter.q)}”. Closest: ` : ''}${list.length} toy${list.length === 1 ? '' : 's'}${value ? ` · shop value ${kwacha(value)}` : ''}</p>
+    <p class="lead" style="margin:0 0 10px">${found.close ? `No toy matches every word of “${esc(filter.q)}”. Closest: ` : ''}${list.length} toy${list.length === 1 ? '' : 's'}${range ? ` ${esc(rangeText(range))}` : ''}${value ? ` · shop value ${kwacha(value)}` : ''}
+      ${list.length ? (list.every((t) => selected.has(t.id))
+        ? '<button class="btn ghost small tick-all" id="tickAll" data-on="0">Untick all</button>'
+        : `<button class="btn ghost small tick-all" id="tickAll" data-on="1">Tick all ${list.length}</button>`) : ''}</p>
     <div class="list">${list.slice(0, 400).map((t) => `
       <div class="item-row" data-id="${t.id}">
         <input type="checkbox" data-pick="${t.id}" ${selected.has(t.id) ? 'checked' : ''} aria-label="Select ${esc(t.name)}">
@@ -125,7 +163,8 @@ function render() {
       <div class="bulkbar">
         <strong>${selected.size} selected</strong>
         ${can('till') ? '<button class="btn small" data-bulk="sell">Sell in shop</button>' : ''}
-        ${can('inventory') ? `<button class="btn small" data-bulk="special">Make special</button>
+        ${can('inventory') ? `<button class="btn small" data-bulk="price">Change price</button>
+        <button class="btn small" data-bulk="special">Make special</button>
         <button class="btn small" data-bulk="unspecial">Remove special</button>
         <button class="btn small" data-bulk="feature">Pin to top of shop</button>
         <button class="btn small" data-bulk="unfeature">Unpin from top</button>
@@ -142,7 +181,17 @@ function render() {
 function wireTop() {
   // Search runs on Search / Enter or when the box is left, never while typing.
   wireSearchBox($('#q', root), (text) => { filter.q = text; render(); }, { button: $('#qGo', root) });
-  for (const [id, key] of [['#fStatus', 'status'], ['#fAudience', 'audience'], ['#fCondition', 'condition'], ['#fCategory', 'category'], ['#fBox', 'box']]) {
+  for (const [id, key] of [['#fStatus', 'status'], ['#fAudience', 'audience'], ['#fCondition', 'condition'], ['#fCategory', 'category'], ['#fBox', 'box'], ['#fSort', 'sort']]) {
+    $(id, root).onchange = (e) => { filter[key] = e.target.value; render(); };
+  }
+  $('#fPrice', root).onchange = (e) => {
+    filter.price = e.target.value;
+    $('#priceCustom', root).hidden = filter.price !== 'custom';
+    if (filter.price === 'custom') $('#fMin', root).focus();
+    render();
+  };
+  // From and to run when the box is left or Enter is pressed, not every key.
+  for (const [id, key] of [['#fMin', 'min'], ['#fMax', 'max']]) {
     $(id, root).onchange = (e) => { filter[key] = e.target.value; render(); };
   }
   if (can('inventory')) {
@@ -150,7 +199,7 @@ function wireTop() {
     $('#importCsv', root).onchange = (e) => importCsv(e.target.files[0]);
   }
   if (can('catalog')) {
-    $('#socialPack', root).onclick = (e) => socialPack(listed().toys, e.currentTarget, { category: filter.category });
+    $('#socialPack', root).onclick = (e) => socialPack(listed().toys, e.currentTarget, { category: filter.category, range: pickedRange() });
     $('#catalogBtn', root).onclick = () => openCatalog(listed().toys);
   }
 }
@@ -167,6 +216,11 @@ function wire() {
     render();
   });
   $$('[data-bulk]', root).forEach((b) => b.onclick = () => bulk(b.dataset.bulk, b));
+  $('#tickAll', root)?.addEventListener('click', (e) => {
+    const on = e.currentTarget.dataset.on === '1';
+    for (const t of listed().toys) { if (on) selected.add(t.id); else selected.delete(t.id); }
+    render();
+  });
 }
 
 async function bulk(action, button) {
@@ -174,7 +228,8 @@ async function bulk(action, button) {
   const picked = toys.filter((t) => selected.has(t.id));
   if (action === 'clear') { selected.clear(); return render(); }
   if (action === 'sell') return toTill(picked);
-  if (action === 'social') return socialPack(picked, button);
+  if (action === 'social') return socialPack(picked, button, { category: filter.category, range: pickedRange() });
+  if (action === 'price') return changePrices(picked);
   if (action === 'catalog') return openCatalog(picked);
   let changes;
   if (action === 'special') {
@@ -195,6 +250,67 @@ async function bulk(action, button) {
   toast('Updated');
   selected.clear();
   await load();
+}
+
+// One new price for all the ticked toys, or every price up or down by the
+// same amount. Toys on hold or sold keep their price (their order has it).
+function changePrices(picked) {
+  const prices = [...new Set(picked.map((t) => t.price))].sort((a, b) => a - b);
+  const now = prices.length === 1 ? `All are ${kwacha(prices[0])} now.` : `Now ${kwacha(prices[0])} to ${kwacha(prices[prices.length - 1])}.`;
+  const specials = picked.filter((t) => t.sale_price !== null && t.sale_price !== undefined && !['reserved', 'sold'].includes(t.status)).length;
+  const held = picked.filter((t) => ['reserved', 'sold'].includes(t.status)).length;
+  let how = 'set';
+  const body = openPanel(`
+    <h2>Change the price of ${picked.length} toy${picked.length === 1 ? '' : 's'}</h2>
+    <p class="lead">${now}${held ? ` ${held} on hold or sold keep${held === 1 ? 's' : ''} ${held === 1 ? 'its' : 'their'} price.` : ''}</p>
+    <div class="field"><span>How</span>${seg('how', how, [['set', 'Same new price'], ['up', 'Raise by'], ['down', 'Lower by']])}</div>
+    <label class="field"><span id="amountLabel">New price (K)</span><input type="number" inputmode="numeric" min="1" id="newPrice" required></label>
+    <div class="tiers price-tiers" id="tierPicks">${shared.tiers.map((p) => `<button type="button" class="chip" data-tier="${p}">${kwacha(p)}</button>`).join('')}</div>
+    ${specials ? `<label class="field"><input type="checkbox" id="endSpecials" style="width:auto;min-height:0"> Also take off the special price (${specials} ha${specials === 1 ? 's' : 've'} one)</label>
+      <p class="mt" style="color:var(--muted);font-size:13px">A special price that would be the same as or higher than the new price comes off by itself.</p>` : ''}
+    <p class="lead" id="priceSum" style="margin:12px 0"></p>
+    <div class="row-actions"><button type="button" class="btn ghost" id="pcCancel">Go back</button><button type="button" class="btn" id="pcSave">Change prices</button></div>`);
+  const input = $('#newPrice', body);
+  const plan = () => batchPriceChanges(picked, how, input.value, { endSpecials: Boolean($('#endSpecials', body)?.checked) });
+  const sum = () => {
+    const n = Math.round(Number(input.value));
+    if (!(n > 0)) { $('#priceSum', body).textContent = ''; return; }
+    const { groups, skipped } = plan();
+    const count = groups.reduce((a, g) => a + g.ids.length, 0);
+    const after = picked.filter((t) => groups.some((g) => g.ids.includes(t.id))).map((t) => (how === 'set' ? n : how === 'up' ? t.price + n : t.price - n));
+    const low = Math.min(...after); const high = Math.max(...after);
+    $('#priceSum', body).textContent = !count ? 'No price changes.'
+      : `${count} price${count === 1 ? '' : 's'} change${count === 1 ? 's' : ''} to ${low === high ? kwacha(low) : `${kwacha(low)} to ${kwacha(high)}`}.${skipped.length - held > 0 ? ` ${skipped.length - held} would go to K0 or below and stay as they are.` : ''}`;
+  };
+  $$('[data-seg="how"]', body).forEach((b) => b.onclick = () => {
+    how = b.dataset.value;
+    $$('[data-seg="how"]', body).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    $('#amountLabel', body).textContent = how === 'set' ? 'New price (K)' : how === 'up' ? 'Raise each price by (K)' : 'Lower each price by (K)';
+    $('#tierPicks', body).hidden = how !== 'set';
+    sum();
+  });
+  $$('[data-tier]', body).forEach((b) => b.onclick = () => { input.value = b.dataset.tier; sum(); });
+  input.oninput = sum;
+  $('#endSpecials', body)?.addEventListener('change', sum);
+  $('#pcCancel', body).onclick = closePanel;
+  $('#pcSave', body).onclick = async (e) => {
+    if (!(Math.round(Number(input.value)) > 0)) { input.focus(); return toast('Type the amount in kwacha.', true); }
+    const { groups } = plan();
+    if (!groups.length) return toast('No price changes.', true);
+    const btn = e.currentTarget;
+    busy(btn, true, 'Saving…');
+    let done = 0;
+    for (const g of groups) {
+      const { error } = await supabase.from('toys').update(g.changes).in('id', g.ids).not('status', 'in', '(reserved,sold)');
+      if (error) { busy(btn, false); toast(`${done} changed, then: ${friendlyError(error)}`, true); return load(); }
+      done += g.ids.length;
+    }
+    toast(`${done} price${done === 1 ? '' : 's'} changed`);
+    selected.clear();
+    closePanel();
+    load();
+  };
+  input.focus();
 }
 
 // Selling from the Stock page: the picked toys go into the till's sale.
@@ -409,14 +525,15 @@ function packTitle(list, category) {
 
 // The cover leads every pack: the type as the headline, how many of its toys
 // are in the shop and the lowest price, and the four priciest in photo cards.
-async function packCover(list, title) {
+async function packCover(list, title, line) {
   const { makeCover, coverFacts } = await import('../studio/cover.js');
   const facts = coverFacts(list, title, (t) => imageUrl(t.photo_path || t.image_path));
+  if (line) facts.line = line;
   const blob = await makeCover(facts);
   return { data: new Uint8Array(await blob.arrayBuffer()), count: facts.count, low: facts.low };
 }
 
-async function socialPack(list, button, { category = '' } = {}) {
+async function socialPack(list, button, { category = '', range = null } = {}) {
   const ready = list.filter((t) => t.image_path);
   if (!ready.length) return toast('None of these toys has a picture yet.', true);
   if (ready.length > PACK_MAX && !(await confirmBox(`That is ${ready.length} toys. Download the first ${PACK_MAX}? Use the filters or tick toys to choose. The cover counts all ${ready.length}.`))) return;
@@ -425,14 +542,19 @@ async function socialPack(list, button, { category = '' } = {}) {
   try {
     const files = [];
     const captions = [];
-    const title = packTitle(ready, category);
+    // A price filter names the pack (Toys up to K100), or adds a line under
+    // the type (Learning Toys: Up to K100, while they last).
+    const named = pricePackTitle(range && ready.every((t) => inPriceRange(t, range)) ? range : null, packTitle(ready, category));
+    const title = named.title;
     // The cover first. If it can't be made (no connection to a photo), the
     // pack still comes, without it.
     busy(button, true, 'Making the cover…');
     try {
-      const cover = await packCover(ready, title);
+      const cover = await packCover(ready, title, named.line);
       files.push({ name: `000-cover${title ? `-${slugOf(title)}` : ''}.jpg`, data: cover.data });
-      const link = title ? shopLink(new URL('../', location.href).href, { filter: { category: title } }) : new URL('../', location.href).href;
+      const cat = title && title === packTitle(ready, category) ? title : '';
+      const budget = range && range.max !== Infinity ? range.max : 0;
+      const link = shopLink(new URL('../', location.href).href, { filter: { category: cat, budget } });
       captions.push([`000. Cover${title ? `: ${title}` : ''}`,
         `${title || 'Our toys'} at All Seazons Play${cover.low ? `, from ${kwacha(cover.low)}` : ''}.`,
         'Delivery across Zambia at your cost. Order on WhatsApp 0762 750 240.',

@@ -194,6 +194,16 @@ details.more-box[open] > summary::before { content: '▾ '; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .toolbar input[type=search] { flex: 1 1 200px; min-height: 44px; }
 .toolbar select { width: auto; min-height: 44px; padding: 6px 10px; font-size: 14px; }
+.toolbar select { max-width: 100%; }
+/* Stock price filter: From K __ to K __ when "Choose from and to" is picked. */
+.price-custom { display: flex; gap: 8px; flex-wrap: wrap; }
+.price-custom[hidden] { display: none; }
+.price-custom label { display: flex; align-items: center; gap: 4px; font-size: 14px; color: var(--ink-2); }
+.price-custom input { width: 84px; min-height: 44px; padding: 6px 8px; }
+.tick-all { margin-left: 8px; min-height: 32px; vertical-align: middle; }
+.price-tiers { margin: -4px 0 12px; }
+.price-tiers[hidden] { display: none; }
+.price-tiers .chip { cursor: pointer; min-height: 36px; padding: 0 12px; font-size: 14px; }
 
 /* Stock list */
 .list { display: grid; gap: 10px; }

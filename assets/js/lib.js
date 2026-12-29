@@ -491,6 +491,91 @@ export function priceBands(tiers) {
   })).concat(sorted.length ? [{ min: sorted[sorted.length - 1] + 1, max: Infinity, label: `Over ${kwacha(sorted[sorted.length - 1])}` }] : []);
 }
 
+// ---- Price filter on the staff Stock page. Price is what a parent pays:
+// the special price where there is one (effectivePrice).
+// Wide ranges (the same as the shop's planned price filter), each from just
+// above the one before up to and including its top price.
+export const STOCK_PRICE_RANGES = [[0, 50], [51, 100], [101, 200], [201, 500], [501, Infinity]];
+export function rangeLabel(min, max) {
+  if (max === Infinity) return `Over ${kwacha(min - 1)}`;
+  if (!min) return `Up to ${kwacha(max)}`;
+  return `${kwacha(min)} to ${kwacha(max)}`;
+}
+// The picked price filter as { min, max } (max Infinity when open), or null
+// for any price. value: '' | 'r:51-100' | 'p:80' | 'custom' (uses min/max).
+export function priceRange(value, custom = {}) {
+  if (!value) return null;
+  if (value.startsWith('p:')) { const p = Number(value.slice(2)); return { min: p, max: p }; }
+  if (value.startsWith('r:')) {
+    const [a, b] = value.slice(2).split('-');
+    return { min: Number(a) || 0, max: b === '' || b === undefined ? Infinity : Number(b) };
+  }
+  if (value === 'custom') {
+    const min = Number(custom.min) > 0 ? Math.round(Number(custom.min)) : 0;
+    const max = Number(custom.max) > 0 ? Math.round(Number(custom.max)) : Infinity;
+    if (!min && max === Infinity) return null;
+    return min > max ? { min: max, max: min } : { min, max };
+  }
+  return null;
+}
+export const inPriceRange = (toy, range) => !range || (effectivePrice(toy) >= range.min && effectivePrice(toy) <= range.max);
+// The choices for the price menu, with how many of these toys each has:
+// the wide ranges, then every price a toy is at now (cheapest first).
+export function stockPriceOptions(toys) {
+  const ranges = STOCK_PRICE_RANGES.map(([min, max]) => ({
+    value: `r:${min}-${max === Infinity ? '' : max}`, label: rangeLabel(min, max),
+    count: toys.filter((t) => inPriceRange(t, { min, max })).length,
+  }));
+  const counts = new Map();
+  for (const t of toys) counts.set(effectivePrice(t), (counts.get(effectivePrice(t)) || 0) + 1);
+  const prices = [...counts].sort((a, b) => a[0] - b[0]).map(([p, count]) => ({ value: `p:${p}`, label: kwacha(p), count }));
+  return { ranges, prices };
+}
+// What a social pack of one price range is called, and the short line under
+// it. The price word goes last, so the cover puts it on a line of its own.
+export function priceWords(range) {
+  if (!range) return '';
+  if (range.min === range.max) return `at ${kwacha(range.max)}`;
+  if (range.max === Infinity) return range.min > 1 && STOCK_PRICE_RANGES.some(([a]) => a === range.min) ? `over ${kwacha(range.min - 1)}` : `from ${kwacha(range.min)}`;
+  return `up to ${kwacha(range.max)}`;
+}
+export function pricePackTitle(range, category = '') {
+  const words = priceWords(range);
+  if (!words) return { title: category, line: undefined };
+  if (category) return { title: category, line: `${words[0].toUpperCase()}${words.slice(1)}, while they last.` };
+  return { title: `Toys ${words}`, line: 'Hand-picked toys for less.' };
+}
+// Sorting the Stock list by price.
+export function sortByPrice(toys, how) {
+  if (how !== 'low' && how !== 'high') return toys;
+  const dir = how === 'low' ? 1 : -1;
+  return [...toys].sort((a, b) => (effectivePrice(a) - effectivePrice(b)) * dir || String(b.created_at).localeCompare(String(a.created_at)));
+}
+// New prices for a batch change. how: 'set' | 'up' | 'down', amount in
+// kwacha. A special price that would be at or above the new price is taken
+// off (it would no longer be special). Toys on hold or sold are left alone.
+// Returns [{ ids, changes }] grouped so each group is one update.
+export function batchPriceChanges(toys, how, amount, { endSpecials = false } = {}) {
+  const n = Math.round(Number(amount));
+  const groups = new Map();
+  const skipped = [];
+  for (const t of toys) {
+    if (['reserved', 'sold'].includes(t.status)) { skipped.push(t); continue; }
+    const price = how === 'set' ? n : how === 'up' ? t.price + n : t.price - n;
+    if (!(price > 0)) { skipped.push(t); continue; }
+    const changes = { price };
+    if (t.sale_price !== null && t.sale_price !== undefined && (endSpecials || t.sale_price >= price)) {
+      changes.sale_price = null;
+      changes.is_special = false;
+    }
+    if (price === t.price && !('sale_price' in changes)) continue;
+    const key = JSON.stringify(changes);
+    if (!groups.has(key)) groups.set(key, { ids: [], changes });
+    groups.get(key).ids.push(t.id);
+  }
+  return { groups: [...groups.values()], skipped };
+}
+
 // Parse CSV text (handles quotes, commas and new lines inside quotes).
 export function parseCsv(text) {
   const rows = [];

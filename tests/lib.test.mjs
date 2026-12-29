@@ -378,3 +378,41 @@ test('Platinum courier: packing on its own line, the Platinum estimate after pac
   assert.equal(courierParts(order), null);
   assert.equal(courierParts({ delivery_method: 'pickup', packing_fee: 40 }), null);
 });
+
+test('stock price filter: ranges, one price, custom, titles and batch changes', async () => {
+  const { priceRange, inPriceRange, stockPriceOptions, pricePackTitle, sortByPrice, batchPriceChanges } = await import('../assets/js/lib.js');
+  const t = (id, price, sale_price = null, status = 'available') => ({ id, price, sale_price, status, created_at: `2026-12-${10 + id}` });
+  const list = [t(1, 50), t(2, 80), t(3, 100, 70), t(4, 120), t(5, 600)];
+  assert.deepEqual(priceRange(''), null);
+  assert.deepEqual(priceRange('r:51-100'), { min: 51, max: 100 });
+  assert.deepEqual(priceRange('r:501-'), { min: 501, max: Infinity });
+  assert.deepEqual(priceRange('p:80'), { min: 80, max: 80 });
+  assert.deepEqual(priceRange('custom', { min: '200', max: '' }), { min: 200, max: Infinity });
+  assert.deepEqual(priceRange('custom', { min: '300', max: '100' }), { min: 100, max: 300 });
+  assert.equal(priceRange('custom', { min: '', max: '' }), null);
+  // The special price is what counts: K100 on special at K70 is in K51 to K100 and at K70.
+  assert.deepEqual(list.filter((x) => inPriceRange(x, priceRange('r:51-100'))).map((x) => x.id), [2, 3]);
+  assert.deepEqual(list.filter((x) => inPriceRange(x, priceRange('p:70'))).map((x) => x.id), [3]);
+  const opts = stockPriceOptions(list);
+  assert.deepEqual(opts.ranges.map((o) => [o.label, o.count]), [['Up to K50', 1], ['K51 to K100', 2], ['K101 to K200', 1], ['K201 to K500', 0], ['Over K500', 1]]);
+  assert.deepEqual(opts.prices.map((o) => [o.value, o.count]), [['p:50', 1], ['p:70', 1], ['p:80', 1], ['p:120', 1], ['p:600', 1]]);
+  assert.deepEqual(pricePackTitle(priceRange('r:51-100')), { title: 'Toys up to K100', line: 'Hand-picked toys for less.' });
+  assert.equal(pricePackTitle(priceRange('p:80')).title, 'Toys at K80');
+  assert.equal(pricePackTitle(priceRange('r:501-')).title, 'Toys over K500');
+  assert.equal(pricePackTitle(priceRange('custom', { min: 200 })).title, 'Toys from K200');
+  assert.deepEqual(pricePackTitle(priceRange('r:0-50'), 'Learning Toys'), { title: 'Learning Toys', line: 'Up to K50, while they last.' });
+  assert.deepEqual(pricePackTitle(null, 'Learning Toys'), { title: 'Learning Toys', line: undefined });
+  assert.deepEqual(sortByPrice(list, 'low').map((x) => x.id), [1, 3, 2, 4, 5]);
+  assert.deepEqual(sortByPrice(list, 'high').map((x) => x.id), [5, 4, 2, 3, 1]);
+  assert.equal(sortByPrice(list, 'new'), list);
+  // Set all to K100: the K100 toy on special at K70 keeps its special; held and sold toys are left alone.
+  const batch = [...list, t(6, 80, null, 'reserved'), t(7, 80, null, 'sold')];
+  const set = batchPriceChanges(batch, 'set', 100);
+  assert.deepEqual(set.groups, [{ ids: [1, 2, 4, 5], changes: { price: 100 } }]);
+  assert.deepEqual(set.skipped.map((x) => x.id), [6, 7]);
+  // Lower by K40: the special K70 is not below the new K60, so it comes off.
+  const down = batchPriceChanges(list, 'down', 40);
+  assert.deepEqual(down.groups.find((g) => g.ids.includes(3)).changes, { price: 60, sale_price: null, is_special: false });
+  assert.deepEqual(batchPriceChanges(list, 'down', 50).skipped.map((x) => x.id), [1]);
+  assert.deepEqual(batchPriceChanges(list, 'up', 20, { endSpecials: true }).groups.find((g) => g.ids.includes(3)).changes, { price: 120, sale_price: null, is_special: false });
+});
