@@ -245,7 +245,8 @@ function renderCats() {
   const n = (k) => `${k} ${k === 1 ? 'toy' : 'toys'}`;
   // Short words on the chips ("Dolls" for "Dolls & Accessories"), so more fit.
   const short = (label) => label.split(/\s*[&,/]\s*/)[0];
-  const chip = (value, icon, label, k) => `<button type="button" class="fchip type" data-cat="${esc(value)}" aria-pressed="${pressed(f.category, value)}" aria-label="${esc(label)}, ${n(k)}"><span aria-hidden="true">${icon}</span>${esc(short(label))}${value ? `<small>${k}</small>` : ''}</button>`;
+  // "All toys" is pressed only when no type and no Promos is picked.
+  const chip = (value, icon, label, k) => `<button type="button" class="fchip type" data-cat="${esc(value)}" aria-pressed="${value ? pressed(f.category, value) : String(!f.category && !f.deal)}" aria-label="${esc(label)}, ${n(k)}"><span aria-hidden="true">${icon}</span>${esc(short(label))}${value ? `<small>${k}</small>` : ''}</button>`;
   // "All toys" stays in place; the toy types slide sideways next to it.
   const allHtml = chip('', '🎁', 'All toys', all) + dealChipHtml();
   if ($('#allChip').innerHTML !== allHtml) $('#allChip').innerHTML = allHtml;
@@ -446,7 +447,7 @@ function buildSections() {
     ];
   }
   if (state.found && isFiltered()) return finderSections(list, soldSection);
-  if (isFiltered()) return [{ key: 'pick', share: true, title: describe(), icon: f.category ? likeIcon(f.category) : '🎁', toys: list, main: true, clear: true }, soldSection];
+  if (isFiltered()) return [{ key: 'pick', share: true, title: describe(), icon: f.category ? likeIcon(f.category) : f.deal ? '🏷️' : '🎁', toys: list, main: true, clear: true }, soldSection];
   const sections = [];
   sections.push({ key: 'all', title: 'All toys', icon: '🎁', toys: list, main: true });
   sections.push(soldSection);
@@ -1361,6 +1362,8 @@ document.addEventListener('click', (e) => {
   if (el.dataset.cat !== undefined) {
     state.catalog = null;
     state.filter.category = state.filter.category === el.dataset.cat ? '' : el.dataset.cat;
+    // "All toys" shows everything, promo or not.
+    if (!el.dataset.cat) state.filter.deal = false;
     unfolded.delete('pick');
     render({ reset: true });
     scrollToSections();
