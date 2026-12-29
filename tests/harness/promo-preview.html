@@ -26,6 +26,7 @@ import { loadStudioAssets } from '../../assets/js/studio/render.js';
 import { loadBitmap, renderFrame } from '../../assets/js/frame.js';
 const q = new URLSearchParams(location.search);
 if (q.get('w')) document.documentElement.style.setProperty('--w', q.get('w'));
+if (q.get('grid')) document.head.insertAdjacentHTML('beforeend', '<style>.pack{flex-direction:row;flex-wrap:wrap}.pack p{display:none}h1{display:none}</style>');
 const off = Number(q.get('off') || 30);
 const res = await fetch(`${SUPABASE_URL}/rest/v1/toys?select=code,name,category,audience,condition,age_range,price,sale_price,status,image_path,photo_path,thumb_path,created_at&status=eq.available&price=gte.60&order=price.desc&limit=40`, {
   headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
@@ -76,7 +77,7 @@ const cards = [];
 for (const t of facts.toys) { try { cards.push({ img: await loadBitmap(await (await fetch(t.url)).blob()), price: t.price, was: t.was }); } catch {} }
 const pack = document.getElementById('pack');
 pack.append(renderCover({ ...facts, cards }, images, 1080));
-for (const t of pool.slice(0, 5)) {
+for (const t of pool.slice(0, Number(q.get('posts') || 5))) {
   // As the promo pack makes them: the frame drawn fresh from the website's
   // plain photo, no logo, the sticker in its place, no price on the picture.
   const image = await loadBitmap(await (await fetch(photo(t.photo_path || t.image_path))).blob());
