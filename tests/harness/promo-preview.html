@@ -20,7 +20,7 @@
 // Nothing is saved. ?sticker=mascot-sammy-sign&colour=yellow&label=Big%20Discount&off=30
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../../assets/js/config.js';
 import { esc, kwacha, effectivePrice, promoPrice } from '../../assets/js/lib.js';
-import { promoLook, promoOff, stickerUrl, hasNumber, fillStickerNumbers, stickerCanvas, drawCornerSticker } from '../../assets/js/promo-stickers.js';
+import { promoLook, promoOff, stickerUrl, hasNumber, fillStickerNumbers, stickerCanvas, drawCornerSticker, drawCornerTag } from '../../assets/js/promo-stickers.js';
 import { coverFacts, renderCover } from '../../assets/js/studio/cover.js';
 import { loadStudioAssets } from '../../assets/js/studio/render.js';
 import { loadBitmap, renderFrame } from '../../assets/js/frame.js';
@@ -87,7 +87,7 @@ for (const t of pool.slice(0, Number(q.get('posts') || 5))) {
   // plain photo, no logo, the sticker in its place, no price on the picture.
   const image = await loadBitmap(await (await fetch(photo(t.photo_path || t.image_path))).blob());
   const c = await renderFrame({ image, name: t.name, audience: t.audience, condition: t.condition, logo: false });
-  await drawCornerSticker(c.getContext('2d'), look, promoOff(t));
+  await drawCornerTag(c.getContext('2d'), { look, label: promo.label, value: promoOff(t) });
   pack.append(c);
   const cap = document.createElement('p');
   cap.textContent = `${t.name}. ${promo.label}: ${promoOff(t)} off. Now ${kwacha(t.sale_price)}, was ${kwacha(t.price)}`;

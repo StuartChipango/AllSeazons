@@ -10,7 +10,7 @@ import { framedCanvas } from './photos.js';
 import { canvasBlob, loadBitmap, renderFrame } from '../frame.js';
 import { prefs } from './prefs.js';
 import { makeZip } from '../unzip.js';
-import { promoLook, promoOff, stickerCanvas, drawCornerSticker, hasNumber } from '../promo-stickers.js';
+import { promoLook, promoOff, stickerCanvas, drawCornerTag, hasNumber } from '../promo-stickers.js';
 
 // The framed pictures (the ones with the brand frame and name) are for
 // Facebook, Instagram, WhatsApp status and so on; the website shows the
@@ -92,7 +92,7 @@ export async function socialPack(list, button, { category = '', range = null, pr
       busy(button, true, `Making pack… ${i + 1}/${picks.length}`);
       let data = null;
       if (promo) {
-        data = await promoPicture(t, look, best);
+        data = await promoPicture(t, look, promo.label, best);
       } else if (best && t.raw_path) {
         try { data = new Uint8Array(await (await framedBlob(t, 2)).arrayBuffer()); } catch { data = null; }
       }
@@ -164,8 +164,9 @@ function commonOff(list) {
 // sticker (with the toy's own saving) where the logo usually sits. Prices go
 // in the captions, not on the picture. Made fresh from the original photo, or
 // from the website's plain photo when there is no original.
-// (His word, 29 Dec 2026: sticker in place of the logo, no price on the picture.)
-async function promoPicture(t, look, best) {
+// (His word, 29 Dec 2026: the promo tag, sticker and name, in place of the
+// logo at about its size; no price on the picture.)
+async function promoPicture(t, look, label, best) {
   const scale = best ? 2 : 1;
   let canvas = null;
   if (t.raw_path) {
@@ -189,13 +190,11 @@ async function promoPicture(t, look, best) {
     canvas.getContext('2d').drawImage(img, 0, 0);
     k = img.width / 1080;
   }
-  if (look.sticker !== 'none') {
-    const ctx = canvas.getContext('2d');
-    ctx.save();
-    ctx.scale(k, k);
-    await drawCornerSticker(ctx, look, promoOff(t), promoFace(t));
-    ctx.restore();
-  }
+  const ctx = canvas.getContext('2d');
+  ctx.save();
+  ctx.scale(k, k);
+  await drawCornerTag(ctx, { look, label, value: promoOff(t), face: promoFace(t) });
+  ctx.restore();
   const blob = await canvasBlob(canvas, best ? 0.95 : 0.92);
   canvas.width = canvas.height = 0;
   return new Uint8Array(await blob.arrayBuffer());
