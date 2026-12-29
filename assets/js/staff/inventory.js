@@ -148,15 +148,7 @@ function render() {
       ${list.length ? (list.every((t) => selected.has(t.id))
         ? '<button class="btn ghost small tick-all" id="tickAll" data-on="0">Untick all</button>'
         : `<button class="btn ghost small tick-all" id="tickAll" data-on="1">Tick all ${list.length}</button>`) : ''}</p>
-    <div class="list">${list.slice(0, 400).map((t) => `
-      <div class="item-row" data-id="${t.id}">
-        <input type="checkbox" data-pick="${t.id}" ${selected.has(t.id) ? 'checked' : ''} aria-label="Select ${esc(t.name)}">
-        <img src="${esc(imageUrl(t.thumb_path || t.image_path))}" alt="" loading="lazy" decoding="async">
-        <div><div class="nm">${esc(t.name)}</div>
-          <div class="mt">${esc(t.code)} · ${esc(AUDIENCES[t.audience]?.label)} · ${esc(CONDITIONS[t.condition])}${t.box_id ? ' · ' + esc(t.box_id) : ''}${t.quantity > 1 ? ` · ${t.quantity} left` : ''}${isNewStock(t) ? ' · <span class="stock-tag inline">New stock</span>' : ''}${needsTillPhoto(t) ? ' · <span class="warn-text">Added at the till: needs a photo</span>' : ''}</div></div>
-        <div style="text-align:right"><div><strong>${kwacha(effectivePrice(t))}</strong>${effectivePrice(t) < t.price ? ` <s style="color:var(--muted)">${kwacha(t.price)}</s>` : ''}</div>
-          <span class="pill ${t.status}">${STATUS_LABEL[t.status]}</span></div>
-      </div>`).join('')}
+    <div class="list">${list.slice(0, 400).map(rowHtml).join('')}
       ${list.length > 400 ? `<p class="lead">Showing the first 400. Use search or filters to find others.</p>` : ''}
     </div>
     ${selected.size ? `
@@ -176,6 +168,105 @@ function render() {
       </div>` : ''}
 `;
   wire();
+}
+
+// One toy in the list: name with its price next to it, and on the right a
+// quick price box, so prices can be changed going down the list without
+// opening each toy. Toys on hold or sold show their price only.
+// K or %: the last one picked stays for the next rows.
+let qpUnit = 'pct';
+const canQuick = (t) => can('inventory') && !['reserved', 'sold'].includes(t.status);
+function rowHtml(t) {
+  const p = effectivePrice(t);
+  const special = p < t.price;
+  return `
+      <div class="item-row stock-row" data-id="${t.id}">
+        <input type="checkbox" data-pick="${t.id}" ${selected.has(t.id) ? 'checked' : ''} aria-label="Select ${esc(t.name)}">
+        <img src="${esc(imageUrl(t.thumb_path || t.image_path))}" alt="" loading="lazy" decoding="async">
+        <div class="row-main"><div class="nm">${esc(t.name)} <span class="row-price">${kwacha(p)}${special ? ` <s>${kwacha(t.price)}</s>` : ''}</span></div>
+          <div class="mt">${esc(t.code)} · ${esc(AUDIENCES[t.audience]?.label)} · ${esc(CONDITIONS[t.condition])}${t.box_id ? ' · ' + esc(t.box_id) : ''}${t.quantity > 1 ? ` · ${t.quantity} left` : ''}${isNewStock(t) ? ' · <span class="stock-tag inline">New stock</span>' : ''}${needsTillPhoto(t) ? ' · <span class="warn-text">Added at the till: needs a photo</span>' : ''}
+            <span class="pill ${t.status}">${STATUS_LABEL[t.status]}</span></div></div>
+        ${canQuick(t) ? `<div class="quick-price" data-quick="${t.id}">
+          <label class="qp-box"><span>Price K</span><input type="number" inputmode="numeric" min="1" data-qp="price" value="${t.price}" aria-label="Price of ${esc(t.name)}"></label>
+          <label class="qp-box"><span>Off</span><input type="number" inputmode="decimal" min="0" data-qp="off" value="" placeholder="0" aria-label="Discount on ${esc(t.name)}"></label>
+          <div class="qp-unit" role="group" aria-label="Discount in kwacha or percent"><button type="button" data-qp-unit="k" aria-pressed="${qpUnit === 'k'}">K</button><button type="button" data-qp-unit="pct" aria-pressed="${qpUnit === 'pct'}">%</button></div>
+          <span class="qp-sum" data-qp="sum">${special ? `Special ${kwacha(p)}` : ''}</span>
+          <button type="button" class="btn small" data-qp="save">Save</button>
+          ${special ? '<button type="button" class="linkish qp-end" data-qp="end">End special</button>' : ''}
+        </div>` : ''}
+      </div>`;
+}
+
+// What the quick box would save: a new price, and a special price when a
+// discount (K or %) is typed. The discount works off the new price.
+function quickPlan(t, box) {
+  const price = Math.round(Number($('[data-qp=price]', box).value));
+  const off = Number($('[data-qp=off]', box).value);
+  const pct = $('[data-qp-unit=pct]', box).getAttribute('aria-pressed') === 'true';
+  if (!(price > 0)) return { error: 'Type a price above K0.' };
+  const changes = {};
+  if (price !== t.price) changes.price = price;
+  if (off > 0) {
+    const sale = Math.round(pct ? price * (1 - off / 100) : price - off);
+    if (!(sale > 0) || sale >= price) return { error: pct ? 'Take off less than 100%.' : `Take off less than ${kwacha(price)}.` };
+    Object.assign(changes, { sale_price: sale, is_special: true });
+  } else if (t.sale_price !== null && t.sale_price !== undefined && t.sale_price >= price) {
+    // The special would no longer be below the price, so it comes off.
+    Object.assign(changes, { sale_price: null, is_special: false });
+  }
+  return { changes, price, sale: changes.sale_price ?? (t.sale_price !== null && t.sale_price !== undefined && !('sale_price' in changes) ? t.sale_price : null) };
+}
+
+function wireQuick(box) {
+  const t = toys.find((x) => x.id === box.dataset.quick);
+  if (!t) return;
+  box.addEventListener('click', (e) => e.stopPropagation());
+  const sum = () => {
+    const plan = quickPlan(t, box);
+    const out = $('[data-qp=sum]', box);
+    out.classList.toggle('warn-text', Boolean(plan.error));
+    out.textContent = plan.error || (plan.sale ? `Special ${kwacha(plan.sale)}` : '');
+  };
+  $$('[data-qp-unit]', box).forEach((b) => b.onclick = () => {
+    $$('[data-qp-unit]', box).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    qpUnit = b.dataset.qpUnit;
+    sum();
+  });
+  $$('input', box).forEach((i) => {
+    i.oninput = sum;
+    i.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); saveQuick(t, box, { next: true }); } };
+  });
+  $('[data-qp=save]', box).onclick = () => saveQuick(t, box);
+  $('[data-qp=end]', box)?.addEventListener('click', () => saveQuick(t, box, { changes: { sale_price: null, is_special: false } }));
+}
+
+// Saves one toy's price, redraws just that row and, after Enter, moves to
+// the next toy's price so the list can be worked down quickly.
+async function saveQuick(t, box, { next = false, changes = null } = {}) {
+  const plan = changes ? { changes } : quickPlan(t, box);
+  if (plan.error) return toast(plan.error, true);
+  const row = box.closest('.item-row');
+  const after = () => {
+    if (!next) return;
+    const nextRow = row.nextElementSibling?.matches('.item-row') ? row.nextElementSibling : null;
+    const inp = nextRow?.querySelector('[data-qp=price]');
+    if (inp) { inp.focus(); inp.select(); }
+  };
+  if (!Object.keys(plan.changes).length) return after();
+  const btn = $('[data-qp=save]', box);
+  busy(btn, true, 'Saving…');
+  const { error } = await supabase.from('toys').update(plan.changes).eq('id', t.id).not('status', 'in', '(reserved,sold)');
+  if (error) { busy(btn, false); return toast(friendlyError(error), true); }
+  Object.assign(t, plan.changes);
+  const fresh = document.createElement('div');
+  fresh.innerHTML = rowHtml(t).trim();
+  const newRow = fresh.firstElementChild;
+  row.replaceWith(newRow);
+  wireRow(newRow);
+  newRow.classList.add('saved');
+  toast(`${t.name}: ${kwacha(effectivePrice(t))}${effectivePrice(t) < t.price ? ` (was ${kwacha(t.price)})` : ''}`);
+  const nextRow = newRow.nextElementSibling?.matches('.item-row') ? newRow.nextElementSibling : null;
+  if (next) { const inp = nextRow?.querySelector('[data-qp=price]'); if (inp) { inp.focus(); inp.select(); } }
 }
 
 function wireTop() {
@@ -204,17 +295,24 @@ function wireTop() {
   }
 }
 
-function wire() {
-  $$('.item-row', root).forEach((row) => row.addEventListener('click', (e) => {
+function wireRow(row) {
+  row.addEventListener('click', (e) => {
     if (e.target.matches('input[type=checkbox]')) return;
     // Without the stock tick a toy cannot be changed: tapping it ticks it.
     if (!can('inventory')) { const c = row.querySelector('[data-pick]'); c.checked = !c.checked; c.onchange(); return; }
     edit(toys.find((t) => t.id === row.dataset.id));
-  }));
-  $$('[data-pick]', root).forEach((c) => c.onchange = () => {
+  });
+  const c = row.querySelector('[data-pick]');
+  c.onchange = () => {
     if (c.checked) selected.add(c.dataset.pick); else selected.delete(c.dataset.pick);
     render();
-  });
+  };
+  const box = row.querySelector('[data-quick]');
+  if (box) wireQuick(box);
+}
+
+function wire() {
+  $$('.item-row', root).forEach(wireRow);
   $$('[data-bulk]', root).forEach((b) => b.onclick = () => bulk(b.dataset.bulk, b));
   $('#tickAll', root)?.addEventListener('click', (e) => {
     const on = e.currentTarget.dataset.on === '1';

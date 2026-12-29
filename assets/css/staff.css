@@ -748,3 +748,25 @@ html.cam-open, html.cam-open body { overflow: hidden; }
   #invBody .bulkbar::-webkit-scrollbar { display: none; }
   #invBody .bulkbar > * { flex: none; }
 }
+/* Stock rows: price beside the name, and a quick price box on the right
+   (under the toy on a phone) to change prices going down the list. */
+.stock-row { grid-template-columns: 28px 64px minmax(0, 1fr) auto; }
+.stock-row .row-main { min-width: 0; }
+.stock-row .row-price { font-weight: 800; margin-left: 6px; white-space: nowrap; }
+.stock-row .row-price s { color: var(--muted); font-weight: 600; margin-left: 2px; }
+.stock-row .mt .pill { margin-left: 4px; vertical-align: 1px; }
+.stock-row.saved { animation: qp-saved 1.2s ease-out; }
+@keyframes qp-saved { from { background: #e6f7c9; } to { background: #fff; } }
+.quick-price { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; cursor: default; }
+.quick-price .qp-box { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.quick-price input { width: 70px; min-height: 40px; padding: 4px 8px; font-size: 15px; }
+.quick-price input[data-qp=off] { width: 56px; }
+.qp-unit { display: inline-flex; border: 2px solid var(--ink); border-radius: 12px; overflow: hidden; }
+.qp-unit button { border: 0; background: #fff; min-width: 34px; min-height: 36px; font-weight: 800; cursor: pointer; }
+.qp-unit button[aria-pressed=true] { background: var(--ink); color: #fff; }
+.qp-sum { font-size: 13px; font-weight: 700; min-width: 0; }
+.qp-sum:empty { display: none; }
+.qp-end { font-size: 12px; }
+@media (max-width: 700px) {
+  .stock-row .quick-price { grid-column: 1 / -1; justify-content: flex-start; padding-top: 8px; border-top: 1.5px dashed #ddd; }
+}
