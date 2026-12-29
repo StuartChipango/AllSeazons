@@ -4,7 +4,7 @@
 --
 -- A website order holds its toys for settings.hold_minutes (2 hours) of
 -- OPEN shop time, not clock time. An order at 23:00 on Friday is held
--- until 10:00 on Saturday, two hours after the shop opens, so the hold
+-- until 11:00 on Saturday, two hours after the shop opens, so the hold
 -- no longer runs out while nobody is at the shop to confirm it.
 --
 -- Shop hours: open_days (1 = Monday ... 7 = Sunday), open_from, open_to,
@@ -12,8 +12,8 @@
 -- =====================================================================
 
 alter table public.settings add column if not exists open_days int[] not null default '{1,2,3,4,5,6}';
-alter table public.settings add column if not exists open_from time not null default '08:00';
-alter table public.settings add column if not exists open_to time not null default '18:00';
+alter table public.settings add column if not exists open_from time not null default '09:00';
+alter table public.settings add column if not exists open_to time not null default '17:00';
 
 -- When a hold that starts at p_from ends, counting only open shop time.
 create or replace function public.hold_end(p_from timestamptz default now(), p_minutes int default null)

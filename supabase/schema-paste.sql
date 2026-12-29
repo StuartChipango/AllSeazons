@@ -69,8 +69,8 @@ alter table public.settings add column if not exists packaging_fee int not null 
 alter table public.settings add column if not exists hero_title text;
 alter table public.settings add column if not exists google_review_url text check (google_review_url ~ '^https://');
 alter table public.settings add column if not exists open_days int[] not null default '{1,2,3,4,5,6}';
-alter table public.settings add column if not exists open_from time not null default '08:00';
-alter table public.settings add column if not exists open_to time not null default '18:00';
+alter table public.settings add column if not exists open_from time not null default '09:00';
+alter table public.settings add column if not exists open_to time not null default '17:00';
 
 -- When a hold that starts at p_from ends, counting only open shop time.
 create or replace function public.hold_end(p_from timestamptz default now(), p_minutes int default null)

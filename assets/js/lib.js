@@ -356,7 +356,7 @@ const minutesOf = (hhmm, fallback) => {
 };
 export function shopHours(settings = {}) {
   const days = Array.isArray(settings.open_days) && settings.open_days.length ? settings.open_days.map(Number) : [1, 2, 3, 4, 5, 6];
-  return { days, from: minutesOf(settings.open_from, 8 * 60), to: minutesOf(settings.open_to, 18 * 60) };
+  return { days, from: minutesOf(settings.open_from, 9 * 60), to: minutesOf(settings.open_to, 17 * 60) };
 }
 // ISO weekday (1 = Monday ... 7 = Sunday) of a Lusaka day start.
 const isoDay = (lusakaDayStart) => ((new Date(lusakaDayStart).getUTCDay() + 6) % 7) + 1;
@@ -399,7 +399,7 @@ export function holdLabel(iso, now = Date.now()) {
   return `${d.toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'Africa/Lusaka' })} ${time}`;
 }
 
-// When the shop next opens, as "08:00 tomorrow" or "Mon 08:00".
+// When the shop next opens, as "09:00 tomorrow" or "Mon 09:00".
 export function nextOpenLabel(settings = {}, at = Date.now()) {
   const h = shopHours(settings);
   const local = at + LUSAKA_MS;
@@ -411,11 +411,12 @@ export function nextOpenLabel(settings = {}, at = Date.now()) {
   return '';
 }
 
-// "Monday to Saturday, 8:00 to 18:00 · Closed on Sunday", from the shop hours.
+// "Monday to Saturday, 09:00 to 17:00 · Closed on Sunday", from the shop hours.
+// Times in 24-hour notation with two digits, as used in Zambia.
 const DAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 export function hoursLabel(settings = {}) {
   const h = shopHours(settings);
-  const t = (m) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+  const t = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
   const days = [...new Set(h.days)].filter((d) => d >= 1 && d <= 7).sort((a, b) => a - b);
   if (!days.length) return '';
   const run = days.every((d, i) => i === 0 || d === days[i - 1] + 1);

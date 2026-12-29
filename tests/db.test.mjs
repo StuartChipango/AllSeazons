@@ -801,10 +801,11 @@ test('promos: tagged toys get the promo price, the shop sees it, and ending the 
 test('holds count only open shop time, and a new order uses it', async () => {
   const at = async (iso) => (await db.query(`select hold_end($1::timestamptz, 120) as e`, [iso])).rows[0].e.toISOString();
   assert.equal(await at('2026-12-28T12:10:00Z'), '2026-12-28T14:10:00.000Z'); // Mon 14:10
-  assert.equal(await at('2026-11-06T21:17:00Z'), '2026-11-07T08:00:00.000Z'); // Fri 23:17 -> Sat 10:00
-  assert.equal(await at('2026-12-28T15:30:00Z'), '2026-12-29T07:30:00.000Z'); // Mon 17:30 -> Tue 09:30
-  assert.equal(await at('2026-12-26T15:30:00Z'), '2026-12-28T07:30:00.000Z'); // Sat 17:30 -> Mon 09:30
-  assert.equal(await at('2026-12-27T10:00:00Z'), '2026-12-28T08:00:00.000Z'); // Sun -> Mon 10:00
+  assert.equal(await at('2026-11-06T21:17:00Z'), '2026-11-07T09:00:00.000Z'); // Fri 23:17 -> Sat 11:00
+  assert.equal(await at('2026-12-28T14:30:00Z'), '2026-12-29T08:30:00.000Z'); // Mon 16:30 -> Tue 10:30
+  assert.equal(await at('2026-12-28T15:30:00Z'), '2026-12-29T09:00:00.000Z'); // Mon 17:30 -> Tue 11:00
+  assert.equal(await at('2026-12-26T14:30:00Z'), '2026-12-28T08:30:00.000Z'); // Sat 16:30 -> Mon 10:30
+  assert.equal(await at('2026-12-27T10:00:00Z'), '2026-12-28T09:00:00.000Z'); // Sun -> Mon 11:00
   // The shell's JS copy agrees with the database on a spread of times.
   const { holdEnd } = await import('../assets/js/lib.js');
   for (let t = Date.parse('2026-12-21T00:07:00Z'); t < Date.parse('2026-12-29T00:00:00Z'); t += 97 * 60_000) {

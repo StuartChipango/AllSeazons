@@ -56,6 +56,9 @@ function showSettings() {
   }
   $('#footWa').href = waLink(state.settings.whatsapp_number, 'Hi All Seazons!');
   $('#topWa').href = $('#footWa').href;
+  // Opening hours in the footer come from the shop's settings, like the basket.
+  const hours = hoursLabel(state.settings);
+  if (hours && $('#footHours')) $('#footHours').textContent = hours;
 }
 
 // The first screen of toys comes from a small file (assets/data/first.json,

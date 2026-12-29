@@ -110,8 +110,8 @@ test('rough Yango fee and shop hours wording', () => {
   assert.equal(yangoRange({}), '');
   assert.equal(yangoRange({ yango_from: 60, yango_to: 150 }), 'K60 to K150');
   assert.equal(yangoRange({ yango_from: 80 }), 'K80');
-  assert.equal(hoursLabel({}), 'Monday to Saturday, 8:00 to 18:00 · Closed on Sunday');
-  assert.equal(hoursLabel({ open_days: [1, 2, 3, 4, 5, 6, 7], open_from: '09:00', open_to: '17:30' }), 'Monday to Sunday, 9:00 to 17:30');
+  assert.equal(hoursLabel({}), 'Monday to Saturday, 09:00 to 17:00 · Closed on Sunday');
+  assert.equal(hoursLabel({ open_days: [1, 2, 3, 4, 5, 6, 7], open_from: '09:00', open_to: '17:30' }), 'Monday to Sunday, 09:00 to 17:30');
 });
 
 test('price bands for the shop filter', () => {
@@ -290,20 +290,27 @@ test('promo tag: only on a running promo with a lower price; Santa or the elf by
   assert.equal(promoFace({ category: 'Soft Toys', promo_face: 'santa' }), 'santa');
 });
 
-test('holds count only open shop time (Mon-Sat 08:00-18:00 Lusaka)', async () => {
+test('holds count only open shop time (Mon-Sat 09:00-17:00 Lusaka)', async () => {
   const { holdEnd, holdLabel, isShopOpen, nextOpenLabel } = await import('../assets/js/lib.js');
   const s = { hold_minutes: 120 };
   const end = (iso) => holdEnd(s, Date.parse(iso)).toISOString();
   // Monday 14:10 Lusaka: plain two hours.
   assert.equal(end('2026-12-28T12:10:00Z'), '2026-12-28T14:10:00.000Z');
-  // Friday 23:17: held until Saturday 10:00.
-  assert.equal(end('2026-11-06T21:17:00Z'), '2026-11-07T08:00:00.000Z');
-  // Monday 17:30: half an hour today, the rest Tuesday morning (09:30).
-  assert.equal(end('2026-12-28T15:30:00Z'), '2026-12-29T07:30:00.000Z');
-  // Saturday 17:30: Sunday is closed, so Monday 09:30.
-  assert.equal(end('2026-12-26T15:30:00Z'), '2026-12-28T07:30:00.000Z');
-  // Sunday noon: Monday 10:00.
-  assert.equal(end('2026-12-27T10:00:00Z'), '2026-12-28T08:00:00.000Z');
+  // Friday 23:17: held until Saturday 11:00.
+  assert.equal(end('2026-11-06T21:17:00Z'), '2026-11-07T09:00:00.000Z');
+  // Monday 16:30: half an hour today, the rest Tuesday morning (10:30).
+  assert.equal(end('2026-12-28T14:30:00Z'), '2026-12-29T08:30:00.000Z');
+  // Monday 17:30, after closing: Tuesday 11:00.
+  assert.equal(end('2026-12-28T15:30:00Z'), '2026-12-29T09:00:00.000Z');
+  // Saturday 16:30: Sunday is closed, so Monday 10:30.
+  assert.equal(end('2026-12-26T14:30:00Z'), '2026-12-28T08:30:00.000Z');
+  // Sunday noon: Monday 11:00.
+  assert.equal(end('2026-12-27T10:00:00Z'), '2026-12-28T09:00:00.000Z');
+  // Monday 08:30, before opening: 11:00.
+  assert.equal(end('2026-12-28T06:30:00Z'), '2026-12-28T09:00:00.000Z');
+  assert.equal(isShopOpen(s, Date.parse('2026-12-28T06:30:00Z')), false);
+  assert.equal(isShopOpen(s, Date.parse('2026-12-28T07:00:00Z')), true);
+  assert.equal(isShopOpen(s, Date.parse('2026-12-28T15:00:00Z')), false);
   assert.equal(isShopOpen(s, Date.parse('2026-12-28T12:10:00Z')), true);
   assert.equal(isShopOpen(s, Date.parse('2026-12-27T10:00:00Z')), false);
   assert.equal(isShopOpen(s, Date.parse('2026-12-28T16:00:00Z')), false);
@@ -311,7 +318,8 @@ test('holds count only open shop time (Mon-Sat 08:00-18:00 Lusaka)', async () =>
   assert.equal(holdLabel('2026-12-26T15:45:00Z', now), '17:45 today');
   assert.equal(holdLabel('2026-12-27T08:00:00Z', now), '10:00 tomorrow');
   assert.equal(holdLabel('2026-12-28T07:30:00Z', now), 'Mon 09:30');
-  assert.equal(nextOpenLabel(s, Date.parse('2026-12-26T17:00:00Z')), 'Mon 08:00');
+  assert.equal(nextOpenLabel(s, Date.parse('2026-12-26T17:00:00Z')), 'Mon 09:00');
+  assert.equal(nextOpenLabel(s, Date.parse('2026-12-28T05:00:00Z')), '09:00 today');
 });
 
 test('codeDiscount takes the percentage off full-price toys only, rounded down', async () => {

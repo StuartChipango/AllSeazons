@@ -121,8 +121,8 @@ alter table public.settings add column if not exists yango_to int check (yango_t
 
 -- Shop hours: holds on website orders count only open time (see shop-hours.sql).
 alter table public.settings add column if not exists open_days int[] not null default '{1,2,3,4,5,6}';
-alter table public.settings add column if not exists open_from time not null default '08:00';
-alter table public.settings add column if not exists open_to time not null default '18:00';
+alter table public.settings add column if not exists open_from time not null default '09:00';
+alter table public.settings add column if not exists open_to time not null default '17:00';
 
 -- Mobile money withdrawal charges (Dec 2026). A parent who pays by MTN or
 -- Airtel Money adds the network's withdrawal charge, shown on its own line
