@@ -36,6 +36,7 @@ for (const [i, cat] of cats.entries()) {
   const named = range ? pricePackTitle(range, cat) : { title: cat };
   const facts = coverFacts(pool, named.title, photo);
   if (named.line) facts.line = named.line;
+  if (named.fromTop) facts.fromTop = named.fromTop;
   const cards = [];
   for (const t of facts.toys) {
     try { cards.push({ img: await loadBitmap(await (await fetch(t.url)).blob()), price: t.price }); } catch {}
