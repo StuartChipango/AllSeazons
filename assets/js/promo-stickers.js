@@ -198,18 +198,18 @@ export async function drawPromoTag(ctx, { look, label, value = '', face = 'santa
 // The promo pack's toy pictures: the sticker alone in the top left corner,
 // where the logo sits on the usual pictures (1080 layout).
 export async function drawCornerSticker(ctx, look, value = '', face = 'santa') {
-  const h = 230;
+  const h = 300;
   let img;
   let w;
   if (look.sticker === 'christmas') {
     img = await loadImage(new URL(`../img/promo/${face === 'elf' ? 'elf' : 'santa'}.svg`, import.meta.url).href);
     w = h * (215 / 210);
   } else {
-    img = await stickerCanvas(look.sticker, value, 460);
+    img = await stickerCanvas(look.sticker, value, 600);
     w = h * (img.width / img.height);
   }
   ctx.save();
-  ctx.translate(26 + w / 2, 14 + h / 2);
+  ctx.translate(20 + w / 2, 8 + h / 2);
   ctx.rotate(-0.06);
   ctx.drawImage(img, -w / 2, -h / 2, w, h);
   ctx.restore();
