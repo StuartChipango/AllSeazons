@@ -179,11 +179,11 @@ async function promoPicture(t, look, label, best) {
   const ctx = canvas.getContext('2d');
   ctx.save();
   ctx.scale(scale, scale);
-  await drawPromoTag(ctx, { look, label, value: promoOff(t), face: promoFace(t), x: 112, y: 168, k: 1 });
+  await drawPromoTag(ctx, { look, label, value: promoOff(t), face: promoFace(t), x: 128, y: 150, k: 1.45 });
   const p = effectivePrice(t);
   if (p < t.price) {
     const { blobTag } = await import('../studio/cover.js');
-    blobTag(ctx, { x: 930, y: 700, k: 1.2, tilt: -0.08, top: `was ${kwacha(t.price)}`, words: kwacha(p) });
+    blobTag(ctx, { x: 922, y: 690, k: 1.4, tilt: -0.08, top: `was ${kwacha(t.price)}`, words: kwacha(p) });
   }
   ctx.restore();
   const blob = await canvasBlob(canvas, best ? 0.95 : 0.92);

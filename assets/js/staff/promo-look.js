@@ -20,7 +20,8 @@ export function lookTagHtml(look, label, sample = '25%') {
 }
 
 function stickerBtn(name, current, src, title) {
-  return `<button type="button" class="look-sticker ${current === name ? 'on' : ''}" data-sticker="${esc(name)}" title="${esc(title)}" aria-pressed="${current === name}">${src ? `<img src="${esc(src)}" alt="" loading="lazy">` : '<span>No sticker</span>'}</button>`;
+  const num = hasNumber(name) ? ' data-sticker="' + esc(name) + '" data-num="25%"' : '';
+  return `<button type="button" class="look-sticker ${current === name ? 'on' : ''}" data-pick="${esc(name)}" title="${esc(title)}" aria-label="${esc(title)}" aria-pressed="${current === name}">${src ? `<img src="${esc(src)}" alt=""${num}>` : '<span>No sticker</span>'}</button>`;
 }
 
 export function lookPickerHtml(look, label) {
@@ -48,12 +49,12 @@ export function lookPickerHtml(look, label) {
 export function wireLookPicker(box, look, getLabel, onChange = () => {}) {
   const redraw = () => {
     box.querySelector('.look-live').innerHTML = lookTagHtml(look, getLabel());
-    box.querySelectorAll('.look-sticker').forEach((b) => { b.classList.toggle('on', b.dataset.sticker === look.sticker); b.setAttribute('aria-pressed', b.dataset.sticker === look.sticker); });
+    box.querySelectorAll('.look-sticker').forEach((b) => { b.classList.toggle('on', b.dataset.pick === look.sticker); b.setAttribute('aria-pressed', b.dataset.pick === look.sticker); });
     box.querySelectorAll('.look-colour').forEach((b) => { b.classList.toggle('on', b.dataset.colour === look.colour); b.setAttribute('aria-pressed', b.dataset.colour === look.colour); });
     fillStickerNumbers(box);
     onChange(look);
   };
-  box.querySelectorAll('.look-sticker').forEach((b) => b.onclick = () => { look.sticker = b.dataset.sticker; look.colour = stickerColour(look.sticker); redraw(); });
+  box.querySelectorAll('.look-sticker').forEach((b) => b.onclick = () => { look.sticker = b.dataset.pick; look.colour = stickerColour(look.sticker); redraw(); });
   box.querySelectorAll('.look-colour').forEach((b) => b.onclick = () => { look.colour = b.dataset.colour; redraw(); });
   fillStickerNumbers(box);
   return redraw;

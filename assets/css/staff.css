@@ -727,8 +727,8 @@ html.cam-open, html.cam-open body { overflow: hidden; }
 .look-live .promo-preview { transform: rotate(-3deg) scale(1.25); transform-origin: left center; margin-left: 14px; }
 .look-group h4 { margin: 0 0 6px; font: 700 15px var(--display); }
 .look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; }
-.look-sticker { aspect-ratio: 1; padding: 6px; border: 2px solid #e8e0ef; border-radius: 16px; background: #fff; cursor: pointer; display: grid; place-items: center; font: 700 13px var(--display); color: var(--ink); }
-.look-sticker img { max-width: 100%; max-height: 100%; }
+.look-sticker { height: 84px; padding: 6px; border: 2px solid #e8e0ef; border-radius: 16px; background: #fff; cursor: pointer; display: grid; place-items: center; font: 700 13px var(--display); color: var(--ink); }
+.look-sticker img { max-width: 100%; max-height: 70px; }
 .look-sticker.on { border-color: var(--ink); box-shadow: 0 3px 0 var(--ink); background: #fff8ee; }
 .look-colours { display: flex; flex-wrap: wrap; gap: 8px; }
 .look-colour { min-height: 40px; padding: 0 14px; border: 2.5px solid var(--ink); border-radius: 999px; background: var(--c); color: var(--f); font: 700 15px var(--display); cursor: pointer; opacity: .85; }
