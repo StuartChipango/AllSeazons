@@ -54,11 +54,46 @@ export async function startWorker() {
     return null;
   }
   // If alerts are on, make sure the database still has this phone.
-  try {
-    const sub = await reg.pushManager.getSubscription();
-    if (sub && Notification.permission === 'granted') await save(sub);
-  } catch { /* try again next time */ }
+  try { await heal(reg); } catch { /* try again next time */ }
   return reg;
+}
+
+// Remembered on this device: alerts turned off on purpose, and which alerts
+// it had ticked, so a fresh sign-up keeps the same choices.
+const OFF_KEY = 'as_alerts_off';
+const KINDS_KEY = 'as_alert_kinds';
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } },
+};
+function rememberKinds(kinds) { if (Array.isArray(kinds)) store.set(KINDS_KEY, JSON.stringify(kinds)); }
+function rememberedKinds() {
+  try { const k = JSON.parse(store.get(KINDS_KEY) || 'null'); return Array.isArray(k) ? k : null; } catch { return null; }
+}
+
+// Is this push address still in the shop's list? When a push service says an
+// address is dead, the sale-alert function removes it from the list.
+// Unsure (no connection): say yes, so nothing changes.
+async function listed(endpoint) {
+  const { data, error } = await supabase.from('push_subscriptions').select('endpoint').eq('endpoint', endpoint).maybeSingle();
+  return error ? true : !!data;
+}
+
+// Each time the app opens: if this device has alerts allowed but lost its
+// place in the list (the push service dropped its address, or the phone
+// lost it), sign it up again with a fresh address and the same choices.
+// It never undoes "Turn off".
+export async function heal(r) {
+  if (!r || Notification.permission !== 'granted' || store.get(OFF_KEY) === '1') return 'skipped';
+  let sub = await r.pushManager.getSubscription();
+  if (sub && await listed(sub.endpoint)) { await save(sub); return 'kept'; }
+  const key = await serverKey();
+  if (sub) await sub.unsubscribe().catch(() => {});
+  sub = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
+  await save(sub);
+  const kinds = rememberedKinds();
+  if (kinds) await supabase.rpc('push_set_alerts', { p_endpoint: sub.endpoint, p_alerts: kinds });
+  return 'renewed';
 }
 
 async function ready() {
@@ -118,9 +153,11 @@ export async function turnOn() {
   if (sub && !sameKey(sub, key)) { await sub.unsubscribe(); sub = null; }
   sub = sub || await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) });
   await save(sub);
+  store.set(OFF_KEY, null);
 }
 
 export async function turnOff() {
+  store.set(OFF_KEY, '1');
   const r = await ready();
   const sub = await r.pushManager.getSubscription();
   if (!sub) return;
@@ -171,7 +208,9 @@ async function myEndpoint() {
 async function loadSwitches(endpoint) {
   const { data, error } = await supabase.from('push_subscriptions').select('alerts').eq('endpoint', endpoint).maybeSingle();
   if (error) return null;
-  return data?.alerts || ['order'];
+  const kinds = data?.alerts || ['order'];
+  rememberKinds(kinds);
+  return kinds;
 }
 
 function switchesHtml(on) {
@@ -286,6 +325,7 @@ export async function wireAlerts(root, app) {
     const want = $$('input:checked', box).map((i) => i.value);
     const { error } = await supabase.rpc('push_set_alerts', { p_endpoint: endpoint, p_alerts: want });
     if (error) { toast(friendlyError(error), true); return wireAlerts(root, app); }
+    rememberKinds(want);
     toast(want.length ? 'Saved for this phone' : 'Nothing will ring on this phone');
   };
   const limits = $('#alertLimits', body);
